@@ -1,0 +1,47 @@
+# Road Trip Planner
+
+A single-page road trip planner that runs entirely in your browser. Add an origin, any stops, and a destination; set when each leg starts (or let it continue on arrival from the last leg); and get the forecast and road hazards for the times you'll actually be driving each stretch.
+
+## Features
+
+- **Itinerary:** origin, stops and destination with search, reordering and time zones. Each leg either departs at a set time or continues on arrival after an optional stop.
+- **Weather along each leg:** hourly forecasts at about a dozen points, timed to when you'll pass them (up to about 16 days ahead).
+- **Road conditions by road:** each highway on the leg, with forecast hazards such as snow, ice, fog, wind, storms and heat. With a free TomTom key, reported closures, crashes and roadworks are added.
+- **Advice panel:** a recommendation for each leg (go, delay, leave earlier, take another route or postpone), hazard-specific driving tips, breaks and a pre-trip checklist.
+- **Safer options:** alternate routes and departure times that avoid hazardous stretches, with one-click switching.
+- **Official alerts:** active US National Weather Service warnings along the route.
+- **Map overlays:**
+  - Animated weather on the road (rain, snow, sleet, ice, fog, wind, lightning and heat haze).
+  - Reported incidents.
+  - Suggested alternate routes.
+  - County violent crime overlay (toggle).
+  - Tesla Superchargers near the route (toggle).
+
+## Using it
+
+Open `index.html` in any modern browser. There's nothing to install and no account is needed. Your trip and settings are saved in your browser.
+
+Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Traffic data** for live incidents and closures. The key is stored only in your browser.
+
+## Data sources
+
+| What | Source |
+| --- | --- |
+| Place search | [Open-Meteo Geocoding](https://open-meteo.com/), [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.org/) (OpenStreetMap data) |
+| Routing | [OSRM](https://project-osrm.org/) public demo server (OpenStreetMap data) |
+| Weather forecasts | [Open-Meteo](https://open-meteo.com/) |
+| Weather alerts | [US National Weather Service API](https://www.weather.gov/documentation/services-web-api) |
+| Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
+| Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
+| Crime overlay | [County Health Rankings](https://www.countyhealthrankings.org/) 2022 release: FBI Uniform Crime Reporting violent crime per 100,000 residents (2014 and 2016 average), embedded in the page |
+| County boundaries | [us-atlas](https://github.com/topojson/us-atlas) (US Census Bureau cartographic boundaries) |
+| Superchargers | [supercharge.info](https://supercharge.info/) (community-maintained) |
+
+## Limitations
+
+- Drive times assume normal traffic. Live traffic needs the optional TomTom key.
+- Forecast hazards are estimates from model forecasts. Always check official state road reports (linked in each leg) before you set off.
+- Crime figures are county-wide averages from older FBI data. They are not a measure of neighborhood safety.
+- The free public services used here have fair-use limits and may occasionally be slow or unavailable.
+
+This project is not affiliated with Tesla, the FBI, the National Weather Service or any data provider.

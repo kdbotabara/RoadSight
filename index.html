@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road Trip Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: practical co-pilot — clear, calm, warns plainly when it matters.
+   IDEA: a fold-out trip strip from a road atlas: stops as signposts, legs as strips of road.
+   PICTURE: the live route map plus each leg's weather strip, hour by hour along the road.
+   COLOUR and TYPE: asphalt charcoal, map-paper white, warning-sign yellow accent; Overpass (highway lettering).
+   LAYOUT: itinerary strip left, sticky map right; stacks to map-then-strip under 900px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f5f1,#15171a);--paper:light-dark(#ffffff,#1e2125);--ink:light-dark(#1b1d20,#eceae4);
+--mute:light-dark(#5d6168,#a3a7ad);--line:light-dark(#dcdad3,#33373d);--road:light-dark(#2a2d31,#0d0e10);
+--sign:#f5c400;--signink:#1b1d20;--ok:light-dark(#1f7a45,#5fcf8c);--warn:light-dark(#9a6a00,#f5c400);
+--bad:light-dark(#c0261b,#ff6b5e);--info:light-dark(#2557a7,#7fa8ef);--chip:light-dark(#efeee9,#272a2f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+header{background:var(--road);color:#f3f1ea;padding:18px max(4vw,16px);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;border-bottom:6px solid var(--sign)}
+h1{margin:0;font-size:clamp(26px,3.4vw,38px);line-height:1.05;font-weight:800;text-wrap:balance}
+header p{margin:2px 0 0;color:#b9bcc2;font-size:15px}
+.hctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:inline-flex;border:1px solid currentColor;border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:8px 14px;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--sign);color:var(--signink);font-weight:800}
+.btn{border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:9px 14px;min-height:44px}
+.btn.pri{background:var(--sign);color:var(--signink);border-color:var(--sign);font-weight:800}
+header .btn{background:transparent;color:#f3f1ea;border-color:#5b6068}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;align-items:start}
+#strip{padding:20px max(3vw,16px) 60px}
+#mapwrap{position:sticky;top:0;height:100vh;border-left:1px solid var(--line);background:var(--chip)}
+#map{position:absolute;inset:0}
+#fxkey{position:absolute;left:10px;bottom:24px;z-index:800;background:color-mix(in srgb,var(--paper) 92%,transparent);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:min(320px,calc(100% - 20px));font-size:13px;display:flex;flex-wrap:wrap;gap:4px 12px;box-shadow:0 4px 14px #0002}
+#fxkey[hidden]{display:none}.fxh{display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%}
+.fxh button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:4px 8px;min-height:32px;font-size:13px}
+.fxi{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sw{width:16px;height:12px;border-radius:3px;display:inline-block;background:#888}
+.sw.rain{background:repeating-linear-gradient(105deg,#286ed7 0 1.5px,transparent 1.5px 4px)}.sw.bolt{background:linear-gradient(135deg,#3a3f47 45%,#ffe873 45% 60%,#3a3f47 60%)}
+.sw.snow{background:radial-gradient(circle,#fff 1.6px,transparent 2px) 0 0/6px 6px,#9fb3c8}.sw.sleet{background:radial-gradient(circle,#e1f5ff 1.4px,transparent 1.8px) 0 0/6px 6px,#4696c8}
+.sw.ice{background:#78d6ff}.sw.fog{background:#d7dce2;border:1px solid #aab}.sw.wind{background:repeating-linear-gradient(0deg,transparent 0 3px,#465060 3px 4.4px)}
+.sw.heat{background:repeating-linear-gradient(90deg,#f0781e 0 1.5px,transparent 1.5px 4px)}.sw.incs{background:#c0261b;border-radius:50%;width:12px}
+.inc{width:26px;height:26px;filter:drop-shadow(0 1px 2px #0006)}.inc svg{width:100%;height:100%;display:block}
+@media(prefers-reduced-motion:no-preference){.inc.pulse::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #c0261b;animation:pl 1.6s ease-out infinite}@keyframes pl{to{transform:scale(1.8);opacity:0}}}
+.inc{position:relative}
+#map .crctl{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;max-width:250px;font:13px/1.4 Overpass,system-ui,sans-serif}
+.crctl button{display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:8px 12px;min-height:40px;font-weight:600;font-size:14px;width:100%}
+.crctl .tg{width:30px;height:18px;border-radius:9px;background:var(--line);position:relative;flex:none;transition:background .2s}
+.crctl .tg::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0004;transition:left .2s}
+.crctl button[aria-pressed=true] .tg{background:#c81414}.crctl button[aria-pressed=true] .tg::after{left:14px}
+.crkey{padding:0 12px 10px;display:grid;gap:3px}.crctl details{background:none;padding:0;margin:0}.crctl summary{font-weight:600;font-size:13px}.crkey p{margin:0}.crkey small{color:var(--mute);font-size:12px;line-height:1.35;margin-top:4px}
+.crr{display:flex;align-items:center;gap:8px}.crr i{width:22px;height:12px;border-radius:2px;border:1px solid #0002}.crr i.nd{background:repeating-linear-gradient(45deg,transparent 0 3px,#0002 3px 4px)}
+.scctl .tgb[aria-pressed=true] .tg{background:#e31937!important}.scr{display:flex;gap:6px;align-items:center}.scr select{font-size:14px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.crr i.scd{width:12px;height:12px;border-radius:50%;background:#e31937;border:2px solid #fff;box-shadow:0 0 0 1px #0003}.crr i.scd.gy{background:#7a7f87}
+.scm{width:22px;height:28px;filter:drop-shadow(0 1px 2px #0007)}.scm svg{width:100%;height:100%;display:block}
+.scp p{margin:4px 0}.scp{font:13px/1.4 Overpass,system-ui,sans-serif;min-width:200px}
+.scl ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;max-height:340px;overflow:auto}.scl li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:14px}
+.sct{font-weight:800;white-space:nowrap}.scl small{display:block;color:var(--mute)}
+#mapnote{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);padding:20px;text-align:center}
+#status{min-height:24px;font-size:14px;color:var(--mute);margin:0 0 10px}
+.stop{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px}
+.pin{width:40px;height:40px;border-radius:50%;background:var(--road);color:#fff;display:grid;place-items:center;font-weight:800;border:3px solid var(--sign)}
+.stop .lbl{font-size:13px;color:var(--mute)}
+.ac{position:relative}
+.ac input{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
+.ac ul{position:absolute;z-index:1000;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003}
+.ac li{padding:9px 10px;border-radius:6px;cursor:pointer}.ac li small{color:var(--mute)}
+.ac li[aria-selected=true],.ac li:hover{background:var(--chip)}
+.sbtn{display:flex;gap:2px}
+.ib{border:0;background:transparent;width:36px;height:44px;border-radius:6px;color:var(--mute);font-size:18px}
+.ib:hover{background:var(--chip);color:var(--ink)}.ib:disabled{opacity:.3;cursor:default}
+.leg{margin:0 0 0 20px;border-left:6px dashed var(--road);padding:12px 0 12px 22px;position:relative}
+.add{border:1px dashed var(--line);background:transparent;border-radius:8px;padding:6px 12px;color:var(--mute);min-height:40px;margin:4px 0}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px;margin:6px 0}
+.lt{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.lt h2{margin:0;font-size:19px;line-height:1.2}
+.badge{font-size:13px;font-weight:800;padding:3px 10px;border-radius:99px;white-space:nowrap}
+.b-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.b-warn{background:color-mix(in srgb,var(--sign) 30%,transparent);color:var(--warn)}
+.b-bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.timing{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.timing .seg{border-color:var(--line)}
+.timing input[type=datetime-local],.timing input[type=number]{font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
+.timing input[type=number]{width:80px}
+.tz{font-size:13px;color:var(--mute)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.facts div{background:var(--chip);border-radius:8px;padding:8px 10px}
+.facts b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.facts span{font-size:13px;color:var(--mute)}
+.wx{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
+.cell{flex:0 0 118px;scroll-snap-align:start;background:var(--chip);border-radius:8px;padding:8px;border-top:4px solid var(--ok);font-size:13px;line-height:1.35}
+.cell.s1{border-top-color:var(--info)}.cell.s2{border-top-color:var(--sign)}.cell.s3{border-top-color:var(--bad)}.cell.na{border-top-color:var(--line)}
+.cell .t{font-weight:800;font-size:14px;white-space:nowrap}
+.cell .p{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .tmp{font-size:22px;font-weight:800;line-height:1.1;margin:4px 0 2px}
+h3{font-size:15px;margin:14px 0 6px}
+.hz{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.hz li{display:grid;grid-template-columns:10px minmax(0,1fr);gap:10px;font-size:15px}
+.hz li::before{content:"";width:10px;height:10px;border-radius:2px;margin-top:6px;background:var(--ok)}
+.hz li.s1::before{background:var(--info)}.hz li.s2::before{background:var(--sign)}.hz li.s3::before{background:var(--bad)}
+.hz small{color:var(--mute);display:block}
+details{background:var(--chip);border-radius:8px;padding:8px 10px;margin:6px 0}
+summary{cursor:pointer;font-weight:600}
+details pre{white-space:pre-wrap;font:13px/1.45 Overpass,sans-serif;margin:8px 0 0;max-height:280px;overflow:auto}
+.roads{display:grid;gap:8px}.road{background:var(--chip);border-radius:8px;padding:10px}
+.rh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.rh .badge{margin-left:auto}
+.road .hz{margin-top:8px}
+.shield{font-weight:800;font-size:14px;padding:2px 8px;border-radius:6px;background:var(--paper);border:2px solid var(--ink);white-space:nowrap}
+.shield.int{background:#1b4ea0;color:#fff;border-color:#c0261b}.shield.ref{background:#fff;color:#1b1d20;border-color:#1b1d20}
+.adv{border-radius:10px;padding:12px 14px;margin:12px 0;border:1px solid var(--line);border-left:6px solid var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--paper))}
+.adv.warn{border-left-color:var(--sign);background:color-mix(in srgb,var(--sign) 10%,var(--paper))}.adv.bad{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 7%,var(--paper))}
+.adv .vh{display:flex;gap:10px;align-items:center}.adv .vh b{font-size:18px;line-height:1.25}.adv>p{margin:6px 0 0}
+.adv .dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--ok)}.adv.warn .dot{background:var(--sign)}.adv.bad .dot{background:var(--bad)}
+.adv h4{margin:14px 0 6px;font-size:14px}.prep{margin:0;padding-left:20px}.prep li{margin:3px 0}
+.alt{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--ok) 10%,var(--chip));border:1px solid color-mix(in srgb,var(--ok) 35%,transparent);border-radius:8px;padding:10px 12px;margin:6px 0}
+.alt>div:first-child{display:grid;gap:2px;flex:1 1 260px}.alt small{color:var(--mute)}.alt.on{background:var(--chip);border-color:var(--line)}
+.altb{display:flex;gap:6px;flex-wrap:wrap}.altb .btn{min-height:40px;padding:6px 12px;font-size:14px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.links a{font-size:14px;color:var(--info);padding:6px 0}
+.err{color:var(--bad);font-size:14px}
+.mute{color:var(--mute);font-size:14px}
+.trip{background:var(--road);color:#f3f1ea;border-radius:10px;padding:14px;margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.trip b{display:block;font-size:20px}.trip span{font-size:13px;color:#b9bcc2}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);max-width:520px;width:calc(100% - 32px)}
+dialog::backdrop{background:#0008}
+dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
+.mk{width:28px;height:28px;border-radius:50%;background:#2a2d31;color:#fff;border:3px solid #f5c400;display:grid;place-items:center;font:800 13px Overpass,sans-serif}
+@media(max-width:900px){main{grid-template-columns:1fr}#mapwrap{position:relative;height:46vh;min-height:300px;border-left:0;border-bottom:1px solid var(--line);order:-1}}
+@media(max-width:600px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.leg{margin-left:12px;padding-left:14px}.trip{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:no-preference){.card{animation:in .3s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Road Trip Planner</h1><p>Route, timing, weather and hazards for each leg of your trip</p></div>
+  <div class="hctl">
+    <div class="seg" id="units" role="group" aria-label="Units"><button data-u="imperial">°F · mi</button><button data-u="metric">°C · km</button></div>
+    <button class="btn" id="keyBtn">Traffic data</button>
+    <button class="btn" id="resetBtn">New trip</button>
+  </div>
+</header>
+<main>
+  <section id="strip" aria-label="Itinerary">
+    <p id="status" role="status"></p>
+    <div id="itin"></div>
+    <div id="tripsum"></div>
+    <p class="mute" style="margin-top:18px">Routes: OpenStreetMap / OSRM (drive times assume normal traffic). Weather: Open-Meteo hourly forecasts, about 16 days ahead. Alerts: US National Weather Service (US only, active alerts). Live traffic incidents and closures: TomTom, with your own free key. Always check official road reports before you set off.</p>
+  </section>
+  <section id="mapwrap" aria-label="Route map"><div id="map"></div><div id="mapnote">Add an origin and a destination to see the route.</div></section>
+</main>
+
+<dialog id="keyDlg">
+  <form method="dialog">
+    <h2 style="margin-top:0">Live traffic and road closures</h2>
+    <p class="mute">Free weather and route data need no setup. For live accidents, jams, lane and road closures and planned roadworks along each leg, paste a free TomTom API key (developer.tomtom.com, free tier). It is saved only in this browser.</p>
+    <label for="keyIn">TomTom API key</label>
+    <input id="keyIn" autocomplete="off" spellcheck="false">
+    <div class="links" style="justify-content:flex-end"><button class="btn" value="cancel">Cancel</button><button class="btn pri" value="save" id="keySave">Save</button></div>
+  </form>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const uid=()=>Math.random().toString(36).slice(2,9);
+async function getJSON(url,opt={},ms=25000){const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms);
+  if(opt.signal)opt.signal.addEventListener('abort',()=>ac.abort());
+  try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}}
+async function pool(items,n,fn){const out=new Array(items.length);let i=0;
+  await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;try{out[k]=await fn(items[k],k)}catch(e){out[k]=null}}}));return out}
+const hav=(a,b,c,d)=>{const R=6371,r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+
+/* ---------- time zones ---------- */
+function tzOffset(ms,tz){const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));
+  return Date.UTC(+p.year,p.month-1,+p.day,+p.hour%24,+p.minute,+p.second)-Math.floor(ms/1000)*1000}
+function zonedToUtc(str,tz){const m=/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/.exec(str||'');if(!m)return NaN;
+  const g=Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]);if(!tz)return new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]).getTime();
+  let u=g-tzOffset(g,tz);const o2=tzOffset(u,tz);return g-o2}
+function utcToInput(ms,tz){const d=new Date(ms+(tz?tzOffset(ms,tz):-new Date(ms).getTimezoneOffset()*60000));
+  return d.toISOString().slice(0,16)}
+function fmt(ms,tz,opt){try{return new Intl.DateTimeFormat(undefined,{timeZone:tz||undefined,...opt}).format(new Date(ms))}catch{return new Date(ms).toLocaleString()}}
+const fDT=(ms,tz)=>fmt(ms,tz,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+const fT=(ms,tz)=>fmt(ms,tz,{hour:'numeric',minute:'2-digit'});
+const fD=(ms,tz)=>fmt(ms,tz,{weekday:'short',month:'short',day:'numeric'});
+const localHour=(ms,tz)=>{const o=tz?tzOffset(ms,tz):-new Date(ms).getTimezoneOffset()*60000;const d=new Date(ms+o);return{h:d.getUTCHours()+d.getUTCMinutes()/60,dow:d.getUTCDay(),y:d.getUTCFullYear(),m:d.getUTCMonth(),d:d.getUTCDate()}};
+const dur=s=>{const h=Math.floor(s/3600),m=Math.round(s%3600/60);return h?`${h} h ${m} min`:`${m} min`};
+
+/* ---------- units ---------- */
+let units=store.get('rt.units',(navigator.language||'en-US')==='en-US'?'imperial':'metric');
+const U={temp:c=>units==='imperial'?Math.round(c*9/5+32)+'°F':Math.round(c)+'°C',
+  dist:m=>units==='imperial'?(m/1609.34).toFixed(m<16093?1:0)+' mi':(m/1000).toFixed(m<10000?1:0)+' km',
+  wind:k=>units==='imperial'?Math.round(k/1.609)+' mph':Math.round(k)+' km/h',
+  vis:m=>units==='imperial'?(m/1609.34).toFixed(1)+' mi':(m/1000).toFixed(1)+' km',
+  snow:cm=>units==='imperial'?(cm/2.54).toFixed(1)+' in':cm.toFixed(1)+' cm'};
+
+/* ---------- state ---------- */
+const sample=()=>{const t=new Date();t.setDate(t.getDate()+1);const d=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+  return{stops:[{id:uid(),name:'Denver, Colorado, United States',lat:39.7392,lon:-104.9849,cc:'US'},{id:uid(),name:'Moab, Utah, United States',lat:38.5733,lon:-109.5498,cc:'US'},{id:uid(),name:'Las Vegas, Nevada, United States',lat:36.1673,lon:-115.1485,cc:'US'}],
+  legs:[{mode:'depart',dt:d+'T08:00',buf:0},{mode:'continue',dt:'',buf:45}]}};
+const blank=()=>({stops:[{id:uid(),name:''},{id:uid(),name:''}],legs:[{mode:'depart',dt:sample().legs[0].dt,buf:0}]});
+let S=store.get('rt.trip',null)||sample();
+let tomKey=store.get('rt.tomtom','');
+const C={route:{},tz:{},wx:{},alerts:{},place:{},tt:{},st:{}};   // caches
+let R=[];   // computed legs
+const save=()=>store.set('rt.trip',S);
+
+/* ---------- geocoding ---------- */
+/* Search: a fast city/postcode index (Open-Meteo) and a full address search (Photon, then Nominatim) run at
+   the same time; results show as soon as the first answers and are merged when the others arrive. */
+const GC={};
+const sOM=async(q,sig)=>{const j=await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name='+encodeURIComponent(q.split(',')[0].trim()),{signal:sig},8000);
+  return(j.results||[]).map(r=>({name:[r.name,r.admin1,r.country].filter(Boolean).join(', '),type:r.feature_code==='PPLC'||/^PPL/.test(r.feature_code||'')?'town':'place',lat:r.latitude,lon:r.longitude,cc:(r.country_code||'').toUpperCase(),tz:r.timezone||null,pop:r.population||0}))
+   .sort((x,y)=>y.pop-x.pop)};
+const sPh=async(q,sig)=>{const j=await getJSON('https://photon.komoot.io/api/?limit=6&lang=en&q='+encodeURIComponent(q),{signal:sig},7000);
+  return j.features.map(f=>{const p=f.properties,st=[p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.name,p.city!==p.name?p.city:'',p.state,p.country].filter(Boolean);
+    return{name:[...new Set(st)].join(', '),type:p.osm_value||'',lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],cc:(p.countrycode||'').toUpperCase()}})};
+const sNo=async(q,sig)=>{const j=await getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&q='+encodeURIComponent(q),{signal:sig},9000);
+  return j.map(r=>({name:r.display_name,type:r.type,lat:+r.lat,lon:+r.lon,cc:(r.address?.country_code||'').toUpperCase()}))};
+function merge(lists){const out=[];for(const l of lists)for(const r of l||[])if(!out.some(o=>hav(o.lat,o.lon,r.lat,r.lon)<3&&short(o.name).split(',')[0]===short(r.name).split(',')[0]))out.push(r);return out.slice(0,7)}
+function geocode(q,sig,onUpdate){const k=q.toLowerCase();if(GC[k]){onUpdate(GC[k],true);return}
+  const res={om:null,ad:null};let left=2;
+  const done=()=>{const m=merge([res.om&&/\d/.test(q)?null:res.om,res.ad,/\d/.test(q)?res.om:null]);if(!left&&m.length)GC[k]=m;onUpdate(m,!left)};
+  sOM(q,sig).then(r=>res.om=r,()=>res.om=[]).finally(()=>{left--;if(!sig.aborted)done()});
+  sPh(q,sig).catch(()=>sig.aborted?[]:sNo(q,sig)).then(r=>res.ad=r,()=>res.ad=[]).finally(()=>{left--;if(!sig.aborted)done()})}
+async function placeName(lat,lon){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in C.place)return C.place[k];
+  try{const j=await getJSON(`https://photon.komoot.io/reverse?lang=en&limit=1&lat=${lat}&lon=${lon}`);const p=j.features[0]?.properties||{};
+    const town=p.city||p.town||p.village||p.county||p.name||'';const st=p.state||'';if(st&&(p.countrycode||'').toUpperCase()==='US')C.st[k]=st;return C.place[k]=town?(st&&st!==town?town+', '+st:town):''}catch{return C.place[k]=''}}
+
+/* ---------- itinerary UI ---------- */
+function stopHTML(s,i,n){const role=i===0?'Origin':i===n-1?'Destination':'Stop '+i;
+  return `<div class="stop" data-i="${i}"><div class="pin">${i===0?'A':i===n-1?'B':i}</div>
+  <div class="ac"><div class="lbl">${role}</div><input value="${esc(s.name)}" placeholder="Search a city, address or place" aria-label="${role}" data-stop="${i}" autocomplete="off" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
+  <div class="sbtn"><button class="ib" data-up="${i}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="ib" data-down="${i}" ${i===n-1?'disabled':''} aria-label="Move down">↓</button><button class="ib" data-del="${i}" ${n<=2?'disabled':''} aria-label="Remove">×</button></div></div>`}
+function legShell(i){const L=S.legs[i],a=S.stops[i],tz=a.tz||C.tz[key(a)];
+  const tzl=tz?`Time at ${esc(short(a.name))} (${esc(tz.replace(/_/g,' '))})`:'Local time at departure point';
+  return `<div class="leg"><div class="card" id="leg${i}">
+   <div class="lt"><h2>Leg ${i+1} · ${esc(short(a.name)||'…')} → ${esc(short(S.stops[i+1].name)||'…')}</h2><span id="badge${i}"></span></div>
+   <div class="timing">
+    <div class="seg" role="group" aria-label="Start of leg ${i+1}"><button data-mode="depart" data-leg="${i}" aria-pressed="${L.mode==='depart'}">Depart at</button><button data-mode="continue" data-leg="${i}" aria-pressed="${L.mode==='continue'}" ${i===0?'disabled title="The first leg needs a departure time"':''}>Continue on arrival</button></div>
+    ${L.mode==='depart'?`<input type="datetime-local" data-dt="${i}" value="${esc(L.dt)}" aria-label="Departure date and time"><span class="tz">${tzl}</span>`
+      :`<label class="tz">after a stop of <input type="number" min="0" max="1440" step="5" data-buf="${i}" value="${+L.buf||0}"> min</label>`}
+   </div><div id="body${i}"><p class="mute">Choose both ends of this leg to see its forecast.</p></div></div>
+   <button class="add" data-add="${i+1}">+ Add a stop here</button></div>`}
+const short=n=>(n||'').split(',').slice(0,2).join(',');
+const key=s=>s.lat!=null?s.lat.toFixed(4)+','+s.lon.toFixed(4):'';
+function renderItin(){const n=S.stops.length;let h='';
+  S.stops.forEach((s,i)=>{h+=stopHTML(s,i,n);if(i<n-1)h+=legShell(i)});
+  $('#itin').innerHTML=h;R.forEach((r,i)=>r&&renderLeg(i));renderTrip()}
+
+/* autocomplete */
+let acT,acList=[],acSel=-1,acAbort=null;
+const acRender=(ul,i,list,final)=>{acList=list;acSel=-1;
+  ul.innerHTML=list.length?list.map((r,k)=>`<li role="option" data-pick="${k}" data-i="${i}">${esc(short(r.name))}<br><small>${esc(r.name.split(',').slice(2).join(',').trim()||r.type)}</small></li>`).join('')+(final?'':'<li class="mute" aria-disabled="true">Looking for more…</li>')
+   :`<li class="mute" aria-disabled="true">${final?'No matches. Try a city name, zip code or full address.':'Searching…'}</li>`;ul.hidden=false};
+$('#itin').addEventListener('input',e=>{const inp=e.target;
+  if(inp.dataset.stop!=null){const i=+inp.dataset.stop;clearTimeout(acT);acAbort?.abort();const q=inp.value.trim();const ul=inp.nextElementSibling;
+    if(q.length<2){ul.hidden=true;return}
+    const cached=GC[q.toLowerCase()];if(cached){acRender(ul,i,cached,true);return}
+    if(ul.hidden||!acList.length)acRender(ul,i,[],false);inp.setAttribute('aria-expanded','true');
+    acT=setTimeout(()=>{const ac=acAbort=new AbortController();geocode(q,ac.signal,(list,final)=>{if(ac===acAbort)acRender(ul,i,list,final)})},200)}
+  if(inp.dataset.dt!=null){S.legs[+inp.dataset.dt].dt=inp.value;changed()}
+  if(inp.dataset.buf!=null){S.legs[+inp.dataset.buf].buf=Math.max(0,+inp.value||0);changed()}});
+$('#itin').addEventListener('keydown',e=>{const inp=e.target;if(inp.dataset.stop==null)return;const ul=inp.nextElementSibling;if(ul.hidden)return;
+  const lis=[...ul.querySelectorAll('[data-pick]')];if(!lis.length)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();acSel=(acSel+(e.key==='ArrowDown'?1:-1)+lis.length)%lis.length;lis.forEach((l,k)=>l.setAttribute('aria-selected',k===acSel))}
+  else if(e.key==='Enter'){e.preventDefault();pick(+inp.dataset.stop,acList[acSel<0?0:acSel])}else if(e.key==='Escape')ul.hidden=true});
+$('#itin').addEventListener('focusout',e=>{if(e.target.dataset.stop!=null)setTimeout(()=>{const ul=e.target.nextElementSibling;if(ul)ul.hidden=true},200)});
+function pick(i,r){if(!r)return;Object.assign(S.stops[i],{name:r.name,lat:r.lat,lon:r.lon,cc:r.cc,tz:r.tz||null});save();renderItin();plan()}
+
+$('#itin').addEventListener('click',e=>{const b=e.target.closest('[data-pick],[data-mode],[data-add],[data-del],[data-up],[data-down]');if(!b)return;const d=b.dataset;
+  if(d.pick!=null){pick(+d.i,acList[+d.pick]);return}
+  if(d.mode){const i=+d.leg,L=S.legs[i];if(L.mode===d.mode)return;
+    if(d.mode==='depart'){const r=R[i];const tz=S.stops[i].tz;L.dt=r&&isFinite(r.start)?utcToInput(r.start,tz):(L.dt||S.legs[0].dt)}
+    L.mode=d.mode;save();renderItin();plan();return}
+  if(d.add){const i=+d.add;S.stops.splice(i,0,{id:uid(),name:''});S.legs.splice(i,0,{mode:'continue',dt:'',buf:30});R=[];save();renderItin();
+    setTimeout(()=>document.querySelector(`[data-stop="${i}"]`)?.focus(),0);return}
+  if(d.del){const i=+d.del;S.stops.splice(i,1);const li=i===0?0:Math.min(i,S.legs.length-1);
+    if(i===0&&S.legs[1]&&S.legs[1].mode==='continue'){const r=R[1];S.legs[1].mode='depart';S.legs[1].dt=r&&isFinite(r.start)?utcToInput(r.start,S.stops[1].tz):S.legs[0].dt}
+    S.legs.splice(i===0?0:(i<S.legs.length?i:i-1),1);R=[];S.legs[0].mode='depart';save();renderItin();plan();return}
+  if(d.up||d.down){const i=+(d.up??d.down),j=d.up!=null?i-1:i+1;[S.stops[i],S.stops[j]]=[S.stops[j],S.stops[i]];R=[];
+    if(S.legs[0].mode!=='depart'){S.legs[0].mode='depart'}save();renderItin();plan()}});
+
+let chT;function changed(){save();clearTimeout(chT);chT=setTimeout(()=>{compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();findAltsSoon()},250)}
+
+/* ---------- planning ---------- */
+let planSeq=0;
+const status=t=>$('#status').textContent=t;
+async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter(s=>s.lat!=null);
+  drawMap();if(ready.length<2){status('Pick an origin and a destination to start.');return}
+  try{
+    status('Finding time zones…');
+    const need=st.filter(s=>s.lat!=null&&!s.tz);
+    if(need.length){const j=await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${need.map(s=>s.lat).join(',')}&longitude=${need.map(s=>s.lon).join(',')}&timezone=auto&forecast_days=1&current=temperature_2m`);
+      const arr=Array.isArray(j)?j:[j];need.forEach((s,k)=>{s.tz=arr[k]?.timezone||null;C.tz[key(s)]=s.tz});save()}
+    if(seq!==planSeq)return;
+    status('Routing…');
+    await pool(S.legs.map((_,i)=>i),3,async i=>{const a=st[i],b=st[i+1];if(a.lat==null||b.lat==null)return;const v=legVia(i),k=routeKey(a,b,v);if(C.route[k])return;
+      C.route[k]=(await osrm(v?[a,v,b]:[a,b])).routes[0]}).catch(()=>{});
+    if(seq!==planSeq)return;
+    compute();renderItin();drawMap();
+    status('Getting forecasts…');
+    await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]));
+    if(seq!==planSeq)return;
+    compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
+    status('Checking weather alerts and places…');
+    await Promise.all([fetchAlerts(seq),fetchNames(seq),fetchTraffic(seq)]);
+    if(seq!==planSeq)return;
+    compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
+    await findAlts();if(seq!==planSeq)return;
+    status('Updated '+fmt(Date.now(),null,{hour:'numeric',minute:'2-digit'})+'. Forecasts change; check again close to departure.');
+  }catch(e){status('Something went wrong: '+e.message+'. Check your connection and try again.');}}
+
+const HOURLY='temperature_2m,precipitation_probability,precipitation,snowfall,weather_code,visibility,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day';
+async function fetchWx(samples){const pts=[];samples.forEach(p=>{if(!C.wx[p.k]&&!pts.some(q=>q.k===p.k))pts.push(p)});
+  for(let o=0;o<pts.length;o+=40){const ch=pts.slice(o,o+40);
+    const j=await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${ch.map(p=>p.lat.toFixed(3)).join(',')}&longitude=${ch.map(p=>p.lon.toFixed(3)).join(',')}&hourly=${HOURLY}&timezone=auto&timeformat=unixtime&forecast_days=16&past_days=1`);
+    const arr=Array.isArray(j)?j:[j];ch.forEach((p,k)=>{C.wx[p.k]=arr[k]||null})}}
+const viaKey=v=>v?v.lat.toFixed(4)+','+v.lon.toFixed(4):'';
+const routeKey=(a,b,v)=>key(a)+'>'+(v?viaKey(v)+'>':'')+key(b);
+function legVia(i){const L=S.legs[i],a=S.stops[i],b=S.stops[i+1];return L&&L.via&&b&&L.via.for===key(a)+'>'+key(b)?L.via:null}
+function parseRoute(rt){const legs=rt.legs||[];let segs=legs.flatMap(l=>l.annotation?.duration||[]);if(segs.length!==rt.geometry.coordinates.length-1)segs=null;
+  return{dist:rt.distance,dur:rt.duration,coords:rt.geometry.coordinates,segs,steps:legs.flatMap(l=>(l.steps||[]).map(x=>({ref:x.ref||'',name:x.name||'',dist:x.distance,dur:x.duration,coords:x.geometry?.coordinates||[]})))}}
+async function osrm(pts,alts){const j=await getJSON(`https://router.project-osrm.org/route/v1/driving/${pts.map(p=>(+p.lon).toFixed(5)+','+(+p.lat).toFixed(5)).join(';')}?overview=full&geometries=geojson&annotations=duration&steps=true${alts?'&alternatives=3':''}`);
+  if(j.code!=='Ok'||!j.routes?.length)throw new Error('No drivable route found');return{routes:j.routes.map(parseRoute),waypoints:j.waypoints||[]}}
+const sleep=ms=>new Promise(z=>setTimeout(z,ms));
+
+/* ---------- safer options: alternate routes and departure times ----------
+   When a leg meets serious hazards, try the router's own alternatives plus detours on both sides
+   of the bad stretch, forecast each for the times you would drive it, and offer the ones that
+   clearly cut exposure. Also try leaving earlier or later on the same road. */
+const ALT={};let altSeq=0,altT=0,altShow=null;
+const badHaz=p=>Math.max(0,...p.haz.filter(h=>h.t!=='Driving after dark').map(h=>h.s));
+function hazScore(sm){let s=0;sm.forEach((p,k)=>{const dt=k<sm.length-1?(sm[k+1].eta-p.eta)/3.6e6:.25,m=badHaz(p);if(m>=3)s+=3*dt+1;else if(m>=2)s+=dt+.3});return s}
+const hazNames=sm=>[...new Set(sm.flatMap(p=>p.haz.filter(h=>h.s>=2&&h.t!=='Driving after dark').map(h=>h.t)))];
+function evalRoute(rt,start){const sm=sampleRoute(rt,start);let ok=true;sm.forEach(p=>{p.w=wxAt(C.wx[p.k],p.eta);if(!p.w||p.w.out)ok=false;p.haz=hazards(p.w,p)});return{sm,score:hazScore(sm),ok}}
+function farthest(c,main){let best=null,bd=-1;const step=Math.max(1,Math.floor(c.length/60)),ms=Math.max(1,Math.floor(main.length/400));
+  for(let k=step;k<c.length-step;k+=step){let d=1e9;for(let j=0;j<main.length;j+=ms){const e=hav(c[k][1],c[k][0],main[j][1],main[j][0]);if(e<d)d=e}if(d>bd){bd=d;best=c[k]}}
+  return bd>3?{lat:best[1],lon:best[0]}:null}
+function viaLabel(rt,main){const used=new Set((buildRoads(main,[],0)||[]).filter(g=>g.dist>15000).map(g=>g.label));
+  const rs=(buildRoads(rt,[],0)||[]).filter(g=>g.isRef&&g.dist>15000&&!used.has(g.label)).sort((x,y)=>y.dist-x.dist).slice(0,2).map(g=>g.label);
+  return rs.length?'via '+rs.join(' and '):'on different roads'}
+function findAltsSoon(){clearTimeout(altT);altT=setTimeout(findAlts,900)}
+async function findAlts(){const seq=++altSeq;
+  for(let i=0;i<R.length;i++){const r=R[i];if(!r||r.err||!r.samples||!isFinite(r.start))continue;const ak=r.altKey;if(ALT[ak])continue;
+    if(!r.samples.every(p=>p.w))continue;
+    const base=hazScore(r.samples);if(base<1){ALT[ak]={none:true};continue}
+    ALT[ak]={busy:true};renderLeg(i);status(`Looking for safer options for leg ${i+1}…`);
+    try{ALT[ak]=await searchAlts(i,r,base)}catch(e){ALT[ak]={err:true}}
+    if(seq!==altSeq)return;compute();renderLeg(i);drawMap()}}
+async function searchAlts(i,r,base){const a=S.stops[i],b=S.stops[i+1],main=C.route[r.rk],L0=S.legs[i],out={routes:[],time:null,base,names:hazNames(r.samples)};
+  // 1) same road, different time
+  let bestT=null;for(const h of [-3,-2,-1,1,2,3,4,5,6,8,10,12]){if(h<0&&(L0.mode==='continue'||r.start+h*3.6e6<Date.now()))continue;
+    if(h<0&&r.gap!=null&&r.gap+h*3.6e6<0)continue;const e=evalRoute(main,r.start+h*3.6e6);if(!e.ok)continue;
+    if(e.score<=base*.4&&(!bestT||e.score<bestT.score-.3||(e.score<=bestT.score+.3&&Math.abs(h)<Math.abs(bestT.h))))bestT={h,score:e.score,left:hazNames(e.sm)}}
+  out.time=bestT;
+  if(legVia(i))return out;
+  // 2) other roads
+  const cands=[];
+  try{const j=await osrm([a,b],true);j.routes.slice(1).forEach(rt=>{const v=farthest(rt.coords,main.coords);if(v)cands.push({rt,via:v})})}catch{}
+  const hz=r.samples.filter(p=>badHaz(p)>=2);
+  if(hz.length){const f=hz[0],l=hz[hz.length-1],mid=r.coords[Math.round((f.idx+l.idx)/2)],kx=Math.cos(mid[1]*Math.PI/180);
+    const D=Math.min(160,Math.max(40,(l.km-f.km)/1000*.6));
+    const p1=r.coords[Math.max(0,f.idx-5)],p2=r.coords[Math.min(r.coords.length-1,l.idx+5)];let dx=(p2[0]-p1[0])*kx,dy=p2[1]-p1[1];const n=Math.hypot(dx,dy)||1;dx/=n;dy/=n;
+    for(const m of [1,2])for(const side of [1,-1]){const off=D*m/111,v={lat:mid[1]+side*dx*off,lon:mid[0]-side*dy*off/kx};
+      try{await sleep(350);const j=await osrm([a,v,b]);const w=j.waypoints[1]?.location;cands.push({rt:j.routes[0],via:w?{lat:w[1],lon:w[0]}:v})}catch{}}}
+  const keep=[];for(const c of cands){const rt=c.rt;if(rt.dur>main.dur*1.6+1800||rt.dur>main.dur+4*3600)continue;
+    if(Math.abs(rt.dist-main.dist)<main.dist*.01&&Math.abs(rt.dur-main.dur)<120)continue;
+    if(keep.some(k=>Math.abs(k.rt.dist-rt.dist)<rt.dist*.02&&Math.abs(k.rt.dur-rt.dur)<rt.dur*.02))continue;keep.push(c)}
+  await fetchWx(keep.flatMap(c=>sampleRoute(c.rt,r.start)));
+  keep.forEach(c=>{const e=evalRoute(c.rt,r.start);c.score=e.score;c.ok=e.ok;c.left=hazNames(e.sm)});
+  out.routes=keep.filter(c=>c.ok&&c.score<=base*.5&&base-c.score>=.8).sort((x,y)=>x.score-y.score||x.rt.dur-y.rt.dur).slice(0,2)
+    .map(c=>({via:c.via,label:viaLabel(c.rt,main),dur:c.rt.dur,dist:c.rt.dist,score:c.score,left:c.left,coords:c.rt.coords}));
+  return out}
+function altHTML(i,r,timeFirst){const v=legVia(i),A=ALT[r.altKey],L0=S.legs[i],tzA=S.stops[i].tz;let h='';
+  if(v)h+=`<div class="alt on"><div><b>Using the safer route ${esc(v.label||'')}</b><small>You chose this instead of the fastest route.</small></div><div class="altb"><button class="btn" data-unvia="${i}">Back to fastest route</button></div></div>`;
+  if(A&&A.err)h+='<p class="mute">Could not check alternate routes right now.</p>';
+  else if(A&&!A.none&&!A.busy){const nm=a=>a.length?a.join(', ').toLowerCase():'';
+    let rh='';(A.routes||[]).forEach((o,k)=>{const dd=o.dur-r.dur,dm=o.dist-r.dist,avoid=A.names.filter(x=>!o.left.includes(x));
+      rh+=`<div class="alt"><div><b>Take the route ${esc(o.label)}</b><span class="mute">${dd>=60?'+'+dur(dd):dd<=-60?dur(-dd)+' faster':'about the same time'} · ${dm>=0?'+':'−'}${U.dist(Math.abs(dm))}</span>
+        <small>${avoid.length?'Avoids '+esc(nm(avoid)):'Less time in bad conditions'}${o.left.length?'; still expect '+esc(nm(o.left)):''}. Forecast for when you would drive it.</small></div>
+        <div class="altb"><button class="btn pri" data-usealt="${i}:${k}">Use this route</button><button class="btn" data-showalt="${i}:${k}">Show on map</button></div></div>`});
+    if(!timeFirst)h+=rh;
+    if(A.time){const t=A.time,ns=r.start+t.h*3.6e6,avoid=A.names.filter(x=>!t.left.includes(x)),hh=Math.abs(t.h)+(Math.abs(t.h)===1?' hour':' hours');
+      h+=`<div class="alt"><div><b>${L0.mode==='depart'?`Leave at ${fT(ns,tzA)} instead`:`Stay ${hh} longer before this leg`}</b><span class="mute">${t.h>0?hh+' later':hh+' earlier'} on the same roads</span>
+        <small>${avoid.length?'Avoids '+esc(nm(avoid)):'Much less time in bad conditions'}${t.left.length?'; still expect '+esc(nm(t.left)):''}.${i<S.legs.length-1&&t.h>0?' Later legs move too.':''}</small></div>
+        <div class="altb"><button class="btn pri" data-usetime="${i}:${t.h}">${L0.mode==='depart'?'Use this time':'Wait longer'}</button></div></div>`}
+    if(timeFirst)h+=rh;
+  }
+  return h}
+/* ---------- advice: one recommendation, the actions behind it, and what to do on the road ---------- */
+const TIPS={'Freezing rain / ice':'Freezing rain glazes roads and bridges within minutes. Waiting it out is safest; if you must go, drive very slowly, leave 8–10 seconds behind the car ahead, and avoid sudden braking or steering.',
+ 'Heavy snow':'Check chain or traction-law requirements and pass closures on the state road report before you leave. Use snow tires or carry chains, slow right down, and stay well back from plows.',
+ 'Snow':'Slow down and double your following distance; brake, accelerate and steer gently. Bridges and shaded curves ice first.',
+ 'Thunderstorms':'Storms usually pass within an hour, so a short wait often clears them. In downpours turn on headlights and slow down; never drive into flooded roads, and don’t stop under overpasses.',
+ 'Heavy rain':'Slow down to avoid hydroplaning, turn on headlights, and never drive through water over the road: turn around, don’t drown.',
+ 'Dense fog':'Use low beams and fog lights, slow down, and follow the right edge line. If you can’t see, pull well off the road and turn off your lights. Fog usually lifts by mid-morning.',
+ 'Low visibility':'Use low beams, slow down, and leave extra space; visibility can drop suddenly.',
+ 'Fog':'Use low beams, slow down and leave extra space. Fog usually burns off by mid-morning.',
+ 'Damaging wind gusts':'Gusts this strong can push vehicles out of lane. If you’re towing or driving a van, RV or truck, waiting is safest. Keep both hands on the wheel and watch for debris.',
+ 'Strong crosswinds':'Keep both hands on the wheel, slow down, and give trucks and RVs extra room, especially on bridges and open stretches.',
+ 'Possible black ice':'Black ice is hard to see: be gentle on bridges, overpasses and shaded spots. It’s worst early in the morning and after dark, so driving mid-day can help.',
+ 'Extreme cold':'Fill the tank before you go and carry warm layers, blankets, water and a charged phone in case you break down.',
+ 'Extreme heat':'Check coolant and tire pressure, carry extra water, and never leave people or pets in a parked car.'};
+function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.altKey],L0=S.legs[i],v=legVia(i);
+  const sev=Math.max(0,...x.hz.map(g=>g.s),...x.rel.map(incSev),x.al.some(q=>/Extreme|Severe/.test(q.severity))?3:x.al.length?2:0);
+  const base=A&&A.base!=null?A.base:hazScore(r.samples);
+  // best action
+  let best=null;if(A&&!A.none&&!A.busy){const c=[];(A.routes||[]).forEach((o,k)=>c.push({k,score:o.score,cost:Math.max(0,o.dur-r.dur)/3600,txt:`take the route ${o.label}`,kind:'route'}));
+    if(A.time)c.push({score:A.time.score,cost:Math.abs(A.time.h)*.6,txt:L0.mode==='depart'?`leave at ${fT(r.start+A.time.h*3.6e6,tzA)}${A.time.h<0?' (earlier)':''}`:`stay ${Math.abs(A.time.h)} more hour${Math.abs(A.time.h)===1?'':'s'} at ${short(a.name)}`,kind:'time'});
+    best=c.sort((p,q)=>(p.score*2+p.cost*.3)-(q.score*2+q.cost*.3))[0]||null}
+  const where=g=>{const f=g.pts[0],l=g.pts[g.pts.length-1],tz=f.w?.tz||tzA;return f===l?`around ${fT(f.eta,tz)} near ${x.nm(f)}`:`from ${fT(f.eta,tz)} near ${x.nm(f)} to ${fT(l.eta,l.w?.tz||tz)} near ${x.nm(l)}`};
+  const worst=x.hz.filter(g=>g.s>=2);
+  let cls,head,why='';
+  if(A&&A.busy&&worst.length){cls='warn';head='Checking for a safer way…';why='Looking at other roads and departure times for this leg.'}
+  else if(sev>=3){cls='bad';head=best?`Recommended: ${best.txt}`:(v?'Hazardous even on the safer route':'Hazardous: postpone this leg if you can')}
+  else if(sev>=2){cls='warn';head=best?`Consider: ${best.txt}`:'Go, but drive with extra care'}
+  else{cls='ok';head='Good to go';why='No serious weather hazards are forecast for this leg.'}
+  if(worst.length&&!why)why=Object.entries(worst.slice(0,3).reduce((m,g)=>{const w=where(g);(m[w]=m[w]||[]).push(g.t.toLowerCase());return m},{})).map(([w,ts])=>`${ts.join(' and ')} ${w}`).join('; ').replace(/^./,c=>c.toUpperCase())+'.'+
+    (best?` ${best.kind==='time'?'Changing when you drive':'A different road'} avoids most of it.`:(A&&!A.none&&!A.busy&&!v?' No nearby road or departure time within 12 hours clearly avoids it.':''));
+  else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':'An official weather alert covers part of your route (see below).';
+  let h=`<div class="adv ${cls}"><div class="vh"><span class="dot"></span><b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}`;
+  const opts=altHTML(i,r,best&&best.kind==='time');if(opts)h+=`<h4>Your options</h4>${opts}`;
+  // on-the-road tips
+  const tips=[];x.hz.forEach(g=>{if(TIPS[g.t])tips.push([g.s,g.t,TIPS[g.t]])});
+  x.rel.filter(q=>incSev(q)>=3).slice(0,3).forEach(q=>tips.push([3,(CAT[q.iconCategory]||'Incident')+(q.roadNumbers?.length?' on '+q.roadNumbers.join(', '):''),`Reported ${[q.from,q.to].filter(Boolean).join(' to ')}. Check the state road report before you leave; you may need a detour.`]));
+  x.al.filter(q=>/Extreme|Severe/.test(q.severity)).slice(0,2).forEach(q=>tips.push([3,q.event,'An official warning covers part of your route during your drive. Read it below and follow its instructions.']));
+  const night=r.samples.filter(p=>p.w&&p.w.day===0);
+  if(night.length){const d0=r.samples.find(p=>p.w&&p.w.day===0),startDay=r.samples[0].w?.day===1;let t='Watch for deer and other wildlife, use high beams on empty roads, and take a break if you get drowsy.';
+    if(startDay&&d0){const need=r.arr-d0.eta+15*60000;if(need<=3*3.6e6&&L0.mode==='depart'&&r.start-need>Date.now())t+=` Leaving by ${fT(r.start-need,tzA)} gets you there before dark.`}
+    tips.push([1,night.length===r.samples.length?'Driving in the dark':`Dark from about ${fT(d0.eta,d0.w.tz||tzA)}`,t])}
+  x.rush.forEach(t=>tips.push([1,'Rush hour',`${t}. Leaving 30–60 minutes earlier or later usually saves time.`]));
+  if(x.hol)tips.push([2,'Holiday traffic',`You travel on ${x.hol}, one of the year’s busiest travel days. Leave early in the morning if you can, and expect slow stretches.`]);
+  if(r.dur>2.5*3600){const st=[];for(let t=2;t<r.dur/3600-.5;t+=2){const p=r.samples.reduce((m,q)=>Math.abs((q.eta-r.start)/3.6e6-t)<Math.abs((m.eta-r.start)/3.6e6-t)?q:m);const n=C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)];if(n&&!st.includes(n))st.push(n)}
+    tips.push([1,'Breaks',`Stop for 15 minutes about every 2 hours${st.length?', for example near '+st.slice(0,3).join(', then '):''}.${r.dur>4.5*3600?' At '+dur(r.dur)+', consider splitting this leg with an overnight or long stop.':''}`])}
+  if(tips.length)h+='<h4>On the road</h4><ul class="hz">'+tips.sort((p,q)=>q[0]-p[0]).map(([s2,t,d])=>`<li class="s${s2}"><div><b>${esc(t)}</b> — ${esc(d)}</div></li>`).join('')+'</ul>';
+  // before you go
+  const prep=[],H=new Set(x.hz.map(g=>g.t));
+  if(['Heavy snow','Snow','Freezing rain / ice','Possible black ice','Extreme cold'].some(k=>H.has(k)))prep.push('Winter kit: ice scraper, warm layers and blanket, water and snacks, phone charger, and chains or traction devices if required');
+  if(H.has('Extreme heat'))prep.push('Extra water for everyone, and check coolant and tires');
+  if(sev>=2&&x.legStates.length)prep.push(`Check the ${x.legStates.join(' and ')} road report${x.legStates.length>1?'s':''} shortly before you leave (links below)`);
+  if(sev>=2)prep.push('Tell someone your route and when you expect to arrive');
+  if(r.samples.some(p=>p.w?.out))prep.push('Part of this leg is beyond the forecast; check back closer to the date');
+  else if((r.start-Date.now())>3*864e5&&worst.length)prep.push('This forecast is several days out; check again the day before');
+  if(prep.length)h+='<h4>Before you go</h4><ul class="prep">'+prep.map(t=>`<li>${esc(t)}</li>`).join('')+'</ul>';
+  return h+'</div>'}
+async function fetchAlerts(seq){const pts=[];R.forEach(r=>r&&r.samples.forEach(p=>{if(isUS(p)){const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);if(!(k in C.alerts)&&!pts.some(q=>q.ak===k))pts.push({...p,ak:k})}}));
+  await pool(pts,4,async p=>{try{const j=await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`,{headers:{Accept:'application/geo+json'}});
+    C.alerts[p.ak]=(j.features||[]).map(f=>f.properties)}catch{C.alerts[p.ak]=null}})}
+const isUS=p=>(p.lat>24&&p.lat<50&&p.lon>-125&&p.lon<-66)||(p.lat>51&&p.lat<72&&p.lon>-170&&p.lon<-129)||(p.lat>18.5&&p.lat<22.5&&p.lon>-161&&p.lon<-154);
+async function fetchNames(seq){const pts=[];R.forEach(r=>r&&r.samples.forEach(p=>pts.push(p)));await pool(pts,3,p=>placeName(p.lat,p.lon))}
+
+/* TomTom incidents (optional) */
+async function fetchTraffic(seq){if(!tomKey)return;
+  const fields='{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description},startTime,endTime,from,to,length,delay,roadNumbers}}}';
+  await pool(R.map((r,i)=>i),2,async i=>{const r=R[i];if(!r||C.tt[r.rk])return;const boxes=chunkBoxes(r.coords);const found={};
+    await pool(boxes,3,async b=>{const j=await getJSON(`https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(tomKey)}&bbox=${b.bb.join(',')}&fields=${encodeURIComponent(fields)}&language=en-US&timeValidityFilter=present,future`);
+      (j.incidents||[]).forEach(f=>{const c=f.geometry.type==='Point'?[f.geometry.coordinates]:f.geometry.coordinates;
+        const near=c.some(([x,y])=>segNear(b.pts,x,y,.3));
+        if(near)found[f.properties.id]={...f.properties,_c:c[Math.floor(c.length/2)]}})}).then(r=>{if(r.every(x=>x===null)&&boxes.length)throw 0});
+    C.tt[r.rk]=Object.values(found)}).catch(()=>{})}
+function segNear(pts,x,y,km){const kx=111.32*Math.cos(y*Math.PI/180),ky=110.57;
+  for(let k=1;k<pts.length;k++){const [ax,ay]=pts[k-1],[bx,by]=pts[k];const px=(x-ax)*kx,py=(y-ay)*ky,dx=(bx-ax)*kx,dy=(by-ay)*ky;
+    const L=dx*dx+dy*dy,t=L?Math.max(0,Math.min(1,(px*dx+py*dy)/L)):0;if(Math.hypot(px-t*dx,py-t*dy)<km)return true}return pts.length===1&&hav(y,x,pts[0][1],pts[0][0])<km}
+function chunkBoxes(coords){const out=[];let cur=null;
+  for(const c of coords){if(!cur)cur={pts:[],a:[c[0],c[1],c[0],c[1]]};const a=cur.a,n=[Math.min(a[0],c[0]),Math.min(a[1],c[1]),Math.max(a[2],c[0]),Math.max(a[3],c[1])];
+    const w=hav(n[1],n[0],n[1],n[2]),h=hav(n[1],n[0],n[3],n[0]);
+    if((w+4)*(h+4)>9000&&cur.pts.length){out.push(cur);const pv=cur.pts[cur.pts.length-1];cur={pts:[pv,c],a:[Math.min(pv[0],c[0]),Math.min(pv[1],c[1]),Math.max(pv[0],c[0]),Math.max(pv[1],c[1])]}}else{cur.a=n;cur.pts.push(c)}}
+  if(cur)out.push(cur);return out.slice(0,40).map(b=>({pts:b.pts,bb:[b.a[0]-.015,b.a[1]-.015,b.a[2]+.015,b.a[3]+.015].map(x=>x.toFixed(4))}))}
+
+/* compute timing + samples + hazards */
+function compute(){let prevArr=NaN;R=S.legs.map((L,i)=>{const a=S.stops[i],b=S.stops[i+1];
+  const rk=routeKey(a,b,legVia(i)),rt=a.lat!=null&&b.lat!=null?C.route[rk]:null;
+  let start=L.mode==='continue'&&i>0?prevArr+(+L.buf||0)*60000:zonedToUtc(L.dt,a.tz);
+  const gap=L.mode==='depart'&&i>0&&isFinite(prevArr)?start-prevArr:null;
+  if(!rt){prevArr=NaN;return a.lat!=null&&b.lat!=null?{err:true,start}:null}
+  const arr=start+rt.dur*1000;prevArr=arr;
+  const samples=sampleRoute(rt,start);
+  samples.forEach(p=>{p.w=wxAt(C.wx[p.k],p.eta);p.haz=hazards(p.w,p)});
+  const roads=buildRoads(rt,samples,start);
+  return{rk,altKey:rk+'@'+Math.round(start/9e5),start,arr,gap,dist:rt.dist,dur:rt.dur,coords:rt.coords,samples,roads}})}
+/* roads used on a leg, from the route's turn-by-turn steps */
+function roadLabel(x){const r=(x.ref||'').split(';')[0].trim();if(r)return r.replace(/^([A-Za-z]+)\s+/,'$1-');return x.name||'Local roads'}
+function buildRoads(rt,samples,start){if(!rt.steps?.length)return null;let t=0;const M={},order=[];
+  const scale=rt.dur/(rt.steps.reduce((a,x)=>a+x.dur,0)||rt.dur);
+  const st=rt.steps.map(x=>{const lab=roadLabel(x);let g=M[lab];if(!g){g=M[lab]={label:lab,isRef:!!x.ref,dist:0,t0:t,t1:t,coords:[]};order.push(g)}
+    g.dist+=x.dist;g.coords.push(x.coords);const o={lab,t0:t,t1:t+x.dur*scale};t=o.t1;g.t1=Math.max(g.t1,t);return o});
+  samples.forEach(p=>{const off=(p.eta-start)/1000;p.road=(st.find(x=>off>=x.t0&&off<x.t1)||st[st.length-1]).lab});
+  return order}
+function sampleRoute(rt,start){const c=rt.coords,n=c.length;let cum=[0],cd=[0];
+  for(let k=1;k<n;k++){const d=hav(c[k-1][1],c[k-1][0],c[k][1],c[k][0]);cd.push(cd[k-1]+d);cum.push(cum[k-1]+(rt.segs?rt.segs[k-1]:0))}
+  if(!rt.segs){const tot=cd[n-1]||1;cum=cd.map(d=>d/tot*rt.dur)}
+  const total=cum[n-1]||rt.dur,step=Math.max(total/11,1800),ts=[];for(let t=0;t<total-step*.4;t+=step)ts.push(t);ts.push(total);
+  let k=0;return ts.map(t=>{while(k<n-1&&cum[k+1]<t)k++;const p=c[Math.min(k+1,n-1)];const lat=p[1],lon=p[0];
+    return{lat,lon,k:lat.toFixed(2)+','+lon.toFixed(2),eta:start+t*1000,km:cd[Math.min(k+1,n-1)]*1000,idx:Math.min(k+1,n-1)}})}
+function wxAt(w,eta){if(!w||!w.hourly||!isFinite(eta))return null;const H=w.hourly,t0=H.time[0]*1000,i=Math.round((eta-t0)/3600000);
+  if(i<0||i>=H.time.length)return{out:true,last:H.time[H.time.length-1]*1000};
+  const g=k=>H[k]?.[i];return{tz:w.timezone,temp:g('temperature_2m'),pop:g('precipitation_probability'),pr:g('precipitation'),sn:g('snowfall'),code:g('weather_code'),vis:g('visibility'),ws:g('wind_speed_10m'),gu:g('wind_gusts_10m'),wd:g('wind_direction_10m'),day:g('is_day')}}
+const WMO={0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Freezing fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Heavy freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Showers',81:'Showers',82:'Violent showers',85:'Snow showers',86:'Heavy snow showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Severe thunderstorm, hail'};
+function hazards(w,p){if(!w||w.out)return[];const h=[],c=w.code,add=(t,s,why)=>h.push({t,s,why});
+  if([56,57,66,67].includes(c))add('Freezing rain / ice',3,'Glaze ice on roads; consider delaying');
+  if([75,86].includes(c)||w.sn>=1.5)add('Heavy snow',3,`About ${U.snow(w.sn||0)} per hour; chains or snow tires may be required`);
+  else if([71,73,77,85].includes(c)||w.sn>0.1)add('Snow',2,'Slick roads and reduced traction');
+  if(c>=95)add('Thunderstorms',c>95?3:2,c>95?'Hail possible; heavy downpours':'Heavy downpours and lightning');
+  if([65,82].includes(c)||w.pr>=6)add('Heavy rain',2,'Hydroplaning risk and spray');
+  if(w.vis!=null&&w.vis<1000)add(w.vis<250?'Dense fog':'Low visibility',w.vis<250?3:2,`Visibility about ${U.vis(w.vis)}`);
+  else if([45,48].includes(c))add('Fog',2,'Patchy fog reduces visibility');
+  if(w.gu>=90)add('Damaging wind gusts',3,`Gusts to ${U.wind(w.gu)}; high-profile vehicles at risk`);else if(w.gu>=60)add('Strong crosswinds',2,`Gusts to ${U.wind(w.gu)}; take care with trailers, RVs, vans`);
+  if(w.temp<=1&&w.temp>-15&&(w.pr>0||w.pop>=50)&&![56,57,66,67].includes(c))add('Possible black ice',2,`${U.temp(w.temp)} with moisture around`);
+  else if(w.temp<=-25)add('Extreme cold',2,`${U.temp(w.temp)}; carry warm gear in case of breakdown`);
+  if(w.temp>=38)add('Extreme heat',2,`${U.temp(w.temp)}; watch engine temperature, carry water`);
+  if(w.day===0)add('Driving after dark',1,'Wildlife and reduced visibility');return h}
+
+/* traffic heuristics */
+function rushFlags(r,tz){const out=[];const chk=(ms,where)=>{const t=localHour(ms,tz);if(t.dow===0||t.dow===6)return;
+  if(t.h>=6.75&&t.h<9.25)out.push(`${where} in weekday morning rush hour (${fT(ms,tz)})`);else if(t.h>=15.75&&t.h<18.75)out.push(`${where} in weekday evening rush hour (${fT(ms,tz)})`)};
+  chk(r.start,'Leaving');chk(r.arr,'Arriving');return out}
+function holiday(ms,tz){const t=localHour(ms,tz),y=t.y,nth=(m,dow,n)=>{const d=new Date(Date.UTC(y,m,1));const off=(dow-d.getUTCDay()+7)%7;return 1+off+(n-1)*7},
+  last=(m,dow)=>{const d=new Date(Date.UTC(y,m+1,0));return d.getUTCDate()-((d.getUTCDay()-dow+7)%7)};
+  const tg=nth(10,4,4),md=last(4,1),ld=nth(8,1,1);
+  const L=[[10,tg-1,'the day before Thanksgiving'],[10,tg+3,'the Sunday after Thanksgiving'],[4,md-3,'Memorial Day weekend'],[4,md,'Memorial Day'],[8,ld-3,'Labor Day weekend'],[8,ld,'Labor Day'],[6,3,'the July 4th holiday'],[11,23,'the Christmas getaway'],[11,26,'post-Christmas returns'],[11,31,'New Year’s Eve'],[0,1,'New Year’s Day returns']];
+  const f=L.find(([m,d])=>m===t.m&&d===t.d);return f?f[2]:null}
+
+/* ---------- rendering ---------- */
+const CAT={1:'Accident',2:'Fog',3:'Dangerous conditions',4:'Rain',5:'Ice',6:'Traffic jam',7:'Lane closed',8:'Road closed',9:'Roadworks',10:'Wind',11:'Flooding',14:'Broken-down vehicle'};
+const incSev=x=>x.iconCategory===8||x.magnitudeOfDelay>=3?3:x.magnitudeOfDelay>=2||[1,5,11].includes(x.iconCategory)?2:1;
+function legIncidents(r){const inc=tomKey?C.tt[r.rk]:null;return(inc||[]).filter(x=>{const s=Date.parse(x.startTime),e=Date.parse(x.endTime);return !(isFinite(e)&&e<r.start)&&!(isFinite(s)&&s>r.arr)})}
+const US_ST={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming'};
+const DOT={Alabama:'https://algotraffic.com',Alaska:'https://511.alaska.gov',Arizona:'https://www.az511.gov',Arkansas:'https://www.idrivearkansas.com',California:'https://quickmap.dot.ca.gov',Colorado:'https://www.cotrip.org',Connecticut:'https://ctroads.org',Florida:'https://fl511.com',Georgia:'https://511ga.org',Hawaii:'https://goakamai.org',Idaho:'https://511.idaho.gov',Illinois:'https://www.gettingaroundillinois.com',Indiana:'https://511in.org',Iowa:'https://511ia.org',Kansas:'https://www.kandrive.gov',Kentucky:'https://goky.ky.gov',Louisiana:'https://511la.org',Maine:'https://newengland511.org',Maryland:'https://chart.maryland.gov',Massachusetts:'https://mass511.com',Minnesota:'https://511mn.org',Mississippi:'https://www.mdottraffic.com',Missouri:'https://traveler.modot.org/map/',Montana:'https://www.mdt.mt.gov/travinfo/',Nebraska:'https://511.nebraska.gov',Nevada:'https://www.nvroads.com','New Hampshire':'https://newengland511.org','New Jersey':'https://511nj.org','New Mexico':'https://nmroads.com','New York':'https://511ny.org','North Carolina':'https://drivenc.gov','North Dakota':'https://travel.dot.nd.gov',Ohio:'https://www.ohgo.com',Oklahoma:'https://oktraffic.org',Oregon:'https://www.tripcheck.com',Pennsylvania:'https://www.511pa.com','South Carolina':'https://www.511sc.org','South Dakota':'https://sd511.org',Tennessee:'https://smartway.tn.gov',Texas:'https://drivetexas.org',Utah:'https://udottraffic.utah.gov',Vermont:'https://newengland511.org',Virginia:'https://511.vdot.virginia.gov',Washington:'https://wsdot.com/travel/real-time/map/','West Virginia':'https://wv511.org',Wisconsin:'https://511wi.gov',Wyoming:'https://www.wyoroad.info'};
+function stateOf(s){if(s.cc!=='US'&&!/United States/.test(s.name||''))return null;const parts=(s.name||'').split(',').map(x=>x.trim());
+  for(const x of parts){if(DOT[x]||Object.values(US_ST).includes(x))return x;const m=/^([A-Z]{2})(\s+\d{5})?$/.exec(x);if(m&&US_ST[m[1]])return US_ST[m[1]]}return null}
+function legStatus(r){let mx=0;r.samples.forEach(p=>p.haz.forEach(h=>mx=Math.max(mx,h.s)));
+  const al=legAlerts(r);if(al.some(a=>/Extreme|Severe/.test(a.severity)))mx=Math.max(mx,3);else if(al.length)mx=Math.max(mx,2);legIncidents(r).forEach(x=>mx=Math.max(mx,incSev(x)));
+  return mx>=3?['b-bad','Hazardous']:mx>=2?['b-warn','Use caution']:['b-ok','Good to go']}
+function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);(C.alerts[k]||[]).forEach(a=>{if(seen[a.id])return;
+  const on=Date.parse(a.onset||a.effective),end=Date.parse(a.ends||a.expires);if(isFinite(end)&&end<r.start)return;if(isFinite(on)&&on>r.arr)return;seen[a.id]=1;out.push(a)})});
+  const rank={Extreme:0,Severe:1,Moderate:2,Minor:3};return out.sort((a,b)=>(rank[a.severity]??4)-(rank[b.severity]??4))}
+function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1];
+  if(!r||a.lat==null||b.lat==null){el.innerHTML='<p class="mute">Choose both ends of this leg to see its forecast.</p>';$('#badge'+i).innerHTML='';return}
+  if(r.err){el.innerHTML='<p class="err">No driving route found between these points yet. Check the places, or wait for routing to finish.</p>';return}
+  if(!isFinite(r.start)){el.innerHTML='<p class="err">Set a departure date and time for this leg.</p>';return}
+  const tzA=a.tz,tzB=b.tz,[bc,bt]=legStatus(r);$('#badge'+i).innerHTML=`<span class="badge ${bc}">${bt}</span>`;
+  let h='';
+  if(r.gap!=null&&r.gap<0)h+=`<p class="err">This departure is ${dur(-r.gap/1000)} before you arrive from the previous leg. Pick a later time, or choose “Continue on arrival”.</p>`;
+  else if(r.gap!=null)h+=`<p class="mute">Time at ${esc(short(a.name))} before this leg: ${dur(r.gap/1000)}.</p>`;
+  h+=`<div class="facts"><div><span>Depart</span><b title="${esc(fDT(r.start,tzA))}">${fT(r.start,tzA)}</b><span>${fD(r.start,tzA)}</span></div>
+   <div><span>Drive time</span><b>${dur(r.dur)}</b><span>without stops</span></div><div><span>Distance</span><b>${U.dist(r.dist)}</b><span>by road</span></div>
+   <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div><!--ADV-->`;
+  h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)];const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
+    const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
+    if(!w)return `<div class="cell na"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">Loading…</div></div>`;
+    if(w.out)return `<div class="cell na"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">Beyond forecast range</div></div>`;
+    return `<div class="cell s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div>
+     <div class="tmp">${U.temp(w.temp)}</div><div>${esc(WMO[w.code]||'—')}</div><div class="mute">${w.pop??0}% precip · ${U.wind(w.ws)}</div></div>`}).join('')+'</div>';
+  if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">Part of this leg is beyond the 16-day forecast (it runs to ${fD(last,tzA)}). Come back closer to the date.</p>`}
+  const rush=rushFlags(r,tzA),hol=holiday(r.start,tzA);
+  const nm=p=>C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(p.km)+' in';
+  const grp=pts=>{const G={};pts.forEach(p=>p.haz.forEach(x=>{if(x.t==='Driving after dark')return;(G[x.t]=G[x.t]||{...x,pts:[]}).pts.push(p);if(x.s>G[x.t].s)G[x.t].s=x.s}));return Object.values(G).sort((x,y)=>y.s-x.s)};
+  const hzLi=x=>{const f=x.pts[0],l=x.pts[x.pts.length-1];const tz=f.w?.tz||tzA;
+    return `<li class="s${x.s}"><div><b>${esc(x.t)}</b> — ${esc(x.why)}<small>Forecast · ${f===l?`around ${fT(f.eta,tz)} near ${esc(nm(f))}`:`${fT(f.eta,tz)} near ${esc(nm(f))} to ${fT(l.eta,l.w?.tz||tz)} near ${esc(nm(l))}`}</small></div></li>`};
+  const inc=tomKey?C.tt[r.rk]:null,rel=legIncidents(r);
+  const incLi=x=>{const s=incSev(x);return `<li class="s${s}"><div><b>${esc(CAT[x.iconCategory]||'Incident')}</b> — ${esc(x.events?.map(e=>e.description).join('; ')||'')}
+     <small>Reported · ${esc([x.from,x.to].filter(Boolean).join(' to '))}${x.delay?' · delay '+dur(x.delay):''}${x.endTime?' · until '+esc(fDT(Date.parse(x.endTime),tzA)):''}</small></div></li>`};
+  h+='<h3>Road conditions on your route</h3>';
+  if(!r.roads){h+='<ul class="hz">'+(grp(r.samples).map(hzLi).join('')||'<li class="s0"><div>No weather-related road hazards in the forecast for this leg.</div></li>')+'</ul>'}
+  else{const byRoad={};rel.forEach(x=>{const g=r.roads.find(g=>g.coords.some(c=>x._c&&segNear(c,x._c[0],x._c[1],.3)))||r.roads.find(g=>(x.roadNumbers||[]).some(n=>n.replace(/\s+/,'-')===g.label));(byRoad[g?g.label:'']=byRoad[g?g.label:'']||[]).push(x)});
+    const rows=r.roads.map(g=>({g,hz:grp(r.samples.filter(p=>p.road===g.label)),inc:byRoad[g.label]||[]}));
+    const big=rows.filter(x=>x.g.dist>=8000||x.hz.length||x.inc.length),small=rows.filter(x=>!big.includes(x));
+    const other=small.length?{g:{label:'Other roads',dist:small.reduce((a,x)=>a+x.g.dist,0),other:small.length},hz:[],inc:byRoad['']||[]}:(byRoad['']?.length?{g:{label:'Other roads',dist:0,other:0},hz:[],inc:byRoad['']}:null);
+    h+='<div class="roads">'+[...big,...(other?[other]:[])].map(({g,hz,inc:ii})=>{const sv=Math.max(0,...hz.map(x=>x.s),...ii.map(incSev));
+      const sts=[...new Set(r.samples.filter(p=>p.road===g.label).map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]).filter(Boolean))];
+      const tzR=r.samples.find(p=>p.road===g.label&&p.w?.tz)?.w.tz||tzA;const when=g.other!=null?(g.other?`${g.other} short connecting roads`:''):`${fT(r.start+g.t0*1000,tzR)} – ${fT(r.start+g.t1*1000,tzR)}${sts.length?' · '+sts.join(', '):''}`;
+      return `<div class="road"><div class="rh"><span class="shield${/^I-/.test(g.label)?' int':g.isRef?' ref':''}">${esc(g.label)}</span><span class="mute">${g.dist?U.dist(g.dist)+' · ':''}${esc(when)}</span><span class="badge ${sv>=3?'b-bad':sv>=2?'b-warn':'b-ok'}">${sv>=3?'Problems':sv>=2?'Caution':'Clear'}</span></div>
+       ${hz.length||ii.length?'<ul class="hz">'+ii.sort((x,y)=>incSev(y)-incSev(x)).slice(0,8).map(incLi).join('')+hz.map(hzLi).join('')+'</ul>':''}</div>`}).join('')+'</div>'}
+  if(!tomKey)h+=`<p class="mute">Conditions above come from the weather forecast. To also pull reported closures, crashes, ice, flooding and roadworks on these roads automatically, add a free TomTom key. <button class="add" data-key="1" style="margin:0">Add a key</button></p>`;
+  else if(!inc)h+='<p class="mute">Checking reported closures and incidents… (if this stays, check your TomTom key)</p>';
+  else h+=`<p class="mute">Reported incidents are live now plus scheduled roadworks${rel.length?'':'; none are reported on these roads'}. They can change before you get there.</p>`;
+  h+=scLegHTML(r);
+  // alerts
+  const al=legAlerts(r),us=r.samples.some(isUS);
+  if(us){h+='<h3>Official weather alerts</h3>';const done=r.samples.filter(isUS).every(p=>(p.lat.toFixed(2)+','+p.lon.toFixed(2)) in C.alerts);
+    h+=al.length?al.map(x=>`<details><summary><span class="badge ${/Extreme|Severe/.test(x.severity)?'b-bad':'b-warn'}">${esc(x.severity)}</span> ${esc(x.event)}</summary>
+      <p class="mute">${esc(x.areaDesc)}<br>${x.onset||x.effective?'From '+esc(fDT(Date.parse(x.onset||x.effective),tzA)):''}${x.ends||x.expires?' until '+esc(fDT(Date.parse(x.ends||x.expires),tzA)):''}</p>
+      <p><b>${esc(x.headline||'')}</b></p><pre>${esc(x.description||'')}${x.instruction?'\n\n'+esc(x.instruction):''}</pre></details>`).join('')
+      :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
+  const legStates=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
+  const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travel_mode=driving`;
+  h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:grp(r.samples),rel,al,rush,hol,legStates,nm}));
+  h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${legStates.map(st=>`<a href="${esc(DOT[st]||'https://www.fhwa.dot.gov/trafficinfo/')}" target="_blank" rel="noopener">${esc(st)} road report</a>`).join('')}${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
+  el.innerHTML=h}
+function renderTrip(){const ok=R.filter(r=>r&&!r.err&&isFinite(r.start));if(ok.length<1||ok.length!==S.legs.length){$('#tripsum').innerHTML='';return}
+  const d=ok.reduce((s,r)=>s+r.dist,0),t=ok.reduce((s,r)=>s+r.dur,0),last=ok[ok.length-1],tzB=S.stops.at(-1).tz;
+  $('#tripsum').innerHTML=`<div class="trip"><div><span>Whole trip</span><b>${U.dist(d)}</b></div><div><span>Time driving</span><b>${dur(t)}</b></div><div><span>Arrive at ${esc(short(S.stops.at(-1).name))}</span><b>${fT(last.arr,tzB)}</b><span>${fD(last.arr,tzB)}</span></div></div>`}
+
+/* ---------- map ---------- */
+let map,layer,tl;
+const TILES=[
+ ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}','Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors'],
+ ['https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png','© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'],
+ ['https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png','© OpenStreetMap contributors © CARTO']];
+function useTiles(n){if(tl)map.removeLayer(tl);if(n>=TILES.length)return;let bad=0,good=0;
+  tl=L.tileLayer(TILES[n][0],{maxZoom:17,attribution:TILES[n][1]}).addTo(map);
+  tl.on('tileload',()=>good++);tl.on('tileerror',()=>{if(++bad>=4&&!good)useTiles(n+1)});}
+function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (could not load the map library).';return}
+  if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);fxInit();crimeInit()}
+  layer.clearLayers();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
+  R.forEach((r,i)=>{const A=r&&ALT[r.altKey];(A?.routes||[]).forEach((o,k)=>{const on=altShow===i+':'+k;
+      L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
+      L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#1f8a4c',weight:on?6:4,dashArray:'10 7',opacity:on?1:.85}).bindTooltip(`Safer option for leg ${i+1}: ${esc(o.label)}`,{sticky:true}).addTo(layer)})});
+  R.forEach((r,i)=>{if(!r||!r.coords)return;const ll=r.coords.map(c=>[c[1],c[0]]);L.polyline(ll,{color:'#2a2d31',weight:7,opacity:.85}).addTo(layer);L.polyline(ll,{color:'#f5c400',weight:2,dashArray:'8 8'}).addTo(layer);
+    r.samples.forEach(p=>{const s=Math.max(0,...p.haz.filter(h=>h.s>1).map(h=>h.s));if(s<2)return;
+      L.circleMarker([p.lat,p.lon],{radius:5,color:'#fff',weight:2,fillColor:s>=3?'#c0261b':'#f5c400',fillOpacity:1}).bindTooltip(`Leg ${i+1}, ${fT(p.eta,p.w?.tz)}: ${p.haz.map(h=>h.t).join(', ')}`).addTo(layer)});ll.forEach(x=>b.push(x));
+    legIncidents(r).forEach(x=>{if(!x._c)return;const k=INC_ICON(x.iconCategory);
+      L.marker([x._c[1],x._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc ${k}${incSev(x)>=3?' pulse':''}">${INC_SVG[k]}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
+       .bindTooltip(`${esc(CAT[x.iconCategory]||'Incident')}${x.roadNumbers?.length?' on '+esc(x.roadNumbers.join(', ')):''}: ${esc(x.events?.map(e=>e.description).join('; ')||'')}`).addTo(layer)})});
+  const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
+    L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).addTo(layer)});
+  const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
+  setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC()}
+const INC_ICON=c=>c===8?'closed':[7,9].includes(c)?'works':[5,11,2,4,10].includes(c)?'wx':c===6?'jam':'acc';
+const INC_SVG={closed:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#c0261b" stroke="#fff" stroke-width="2"/><rect x="6.5" y="10.5" width="13" height="5" rx="1" fill="#fff"/></svg>',
+ works:'<svg viewBox="0 0 26 26"><path d="M13 2 25 23H1Z" fill="#f28c00" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 17h9M10.5 12.5h5" stroke="#fff" stroke-width="2"/></svg>',
+ acc:'<svg viewBox="0 0 26 26"><path d="M13 2 25 23H1Z" fill="#c0261b" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M13 9v7" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><circle cx="13" cy="19.5" r="1.4" fill="#fff"/></svg>',
+ wx:'<svg viewBox="0 0 26 26"><rect x="4" y="4" width="18" height="18" rx="2" transform="rotate(45 13 13)" fill="#2557a7" stroke="#fff" stroke-width="2"/><path d="M13 7.5v11M8.2 10.2l9.6 5.6M8.2 15.8l9.6-5.6" stroke="#fff" stroke-width="1.6"/></svg>',
+ jam:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#9a1d14" stroke="#fff" stroke-width="2"/><path d="M7 13h12M7 9h12M7 17h12" stroke="#fff" stroke-width="2" stroke-dasharray="3 2"/></svg>'};
+
+/* ---------- crime overlay ----------
+   Violent crime per 100,000 residents by US county: FBI Uniform Crime Reporting figures
+   (average of 2014 and 2016) as published by County Health Rankings, 2022 release.
+   County shapes: us-atlas (US Census Bureau cartographic boundaries), loaded on first use. */
+const CRIME_SRC='County Health Rankings 2022 (FBI Uniform Crime Reporting, 2014 & 2016 average)';
+const CRIME_RAW='01001:272;01003:204;01005:414;01007:89;01009:483;01011:311;01013:582;01015:756;01017:529;01019:330;01021:508;01023:128;01025:475;01027:309;01029:103;01031:276;01033:400;01035:387;01037:255;01039:331;01041:332;01043:129;01045:437;01047:925;01049:312;01051:239;01053:446;01055:604;01059:264;01061:414;01063:669;01065:209;01067:197;01069:488;01071:317;01073:873;01075:162;01077:269;01079:260;01081:416;01083:160;01085:671;01087:734;01089:611;01091:449;01093:296;01095:286;01097:548;01099:492;01101:532;01103:181;01105:381;01107:166;01109:564;01111:196;01113:505;01115:299;01117:264;01119:435;01121:469;01123:639;01125:402;01127:450;01129:243;01131:645;01133:107;02016:295;02020:1007;02060:0;02100:156;02110:714;02130:358;02185:809;02195:411;02220:101;02230:372;02261:316;02275:0;04001:109;04003:333;04005:357;04007:574;04009:109;04011:41;04012:264;04013:409;04015:221;04017:281;04019:470;04021:221;04023:140;04025:300;04027:330;05001:473;05003:321;05005:182;05007:275;05009:551;05011:261;05013:211;05015:337;05017:367;05019:329;05021:221;05023:367;05025:95;05027:317;05029:211;05031:431;05033:380;05035:1274;05037:664;05039:597;05041:730;05043:362;05045:361;05047:427;05049:184;05051:645;05053:254;05055:379;05057:628;05059:230;05061:154;05063:496;05065:221;05067:692;05069:1009;05071:244;05073:178;05075:227;05077:294;05079:155;05081:144;05083:380;05085:340;05087:188;05089:342;05091:537;05093:987;05095:371;05097:219;05099:194;05101:316;05103:620;05105:519;05107:1192;05109:142;05111:348;05113:297;05115:372;05117:170;05119:1060;05121:295;05123:777;05125:352;05127:318;05129:127;05131:636;05133:216;05137:239;05139:583;05141:278;05143:455;05145:344;05147:161;05149:334;06001:629;06003:442;06005:237;06007:327;06009:327;06011:201;06013:336;06015:609;06017:218;06019:542;06021:408;06023:432;06025:366;06027:600;06029:545;06031:443;06033:535;06035:587;06037:488;06039:620;06041:178;06043:431;06045:640;06047:555;06049:505;06051:262;06053:421;06055:398;06057:264;06059:214;06061:162;06063:575;06065:291;06067:508;06069:299;06071:442;06073:328;06075:760;06077:787;06079:408;06081:209;06083:318;06085:264;06087:410;06089:726;06091:422;06093:344;06095:476;06097:368;06099:578;06101:352;06103:540;06105:380;06107:382;06109:316;06111:240;06113:332;06115:414;08001:372;08005:330;08007:190;08009:96;08011:133;08013:242;08014:51;08015:61;08017:80;08019:563;08021:45;08023:226;08025:65;08027:125;08029:84;08031:631;08033:175;08035:114;08037:144;08039:4;08041:400;08043:225;08045:189;08047:286;08049:81;08051:179;08053:255;08055:409;08057:0;08059:254;08063:206;08065:202;08067:175;08069:201;08071:147;08073:100;08075:301;08077:348;08079:137;08081:159;08083:159;08085:134;08087:203;08089:158;08091:82;08093:112;08095:161;08097:62;08099:57;08101:630;08103:97;08105:201;08107:159;08109:176;08111:72;08113:114;08115:338;08117:176;08119:242;08121:134;08123:273;08125:5;09001:238;09003:270;09005:106;09007:110;09009:329;09011:283;10001:448;10003:551;10005:406;11001:1226;12001:561;12003:466;12005:497;12007:454;12009:496;12011:398;12013:174;12015:200;12017:296;12019:268;12021:261;12023:571;12027:441;12029:499;12031:654;12033:660;12035:243;12037:268;12039:361;12041:323;12043:234;12045:392;12047:332;12049:269;12051:560;12053:258;12055:318;12057:312;12059:335;12061:255;12063:360;12065:874;12067:199;12069:306;12071:348;12073:739;12075:1076;12077:54;12079:872;12081:519;12083:377;12085:240;12086:602;12087:431;12089:166;12091:395;12093:390;12095:648;12097:426;12099:452;12101:304;12103:465;12105:341;12107:537;12109:225;12111:299;12113:145;12115:239;12117:357;12119:212;12121:514;12123:916;12125:273;12127:428;12129:219;12131:362;12133:190;13001:379;13009:689;13011:195;13013:497;13015:468;13017:361;13019:224;13021:501;13023:355;13025:199;13027:527;13029:258;13031:185;13033:620;13035:305;13037:1499;13039:320;13045:311;13047:260;13049:189;13051:448;13053:0;13055:136;13057:93;13059:405;13061:200;13063:632;13065:473;13067:266;13069:325;13073:52;13075:302;13077:232;13079:153;13081:288;13083:333;13085:97;13087:679;13089:644;13091:377;13093:155;13095:941;13097:306;13099:777;13101:86;13103:118;13105:359;13107:371;13109:160;13111:124;13113:73;13115:338;13117:55;13119:145;13121:763;13123:271;13125:91;13127:479;13129:274;13131:194;13133:252;13135:221;13137:181;13139:316;13141:334;13143:640;13145:124;13147:347;13149:196;13151:176;13153:362;13155:258;13157:222;13159:412;13161:348;13163:508;13167:374;13169:99;13171:496;13173:383;13175:359;13177:175;13179:478;13181:418;13183:95;13185:280;13187:41;13189:154;13191:138;13193:311;13195:191;13197:57;13199:321;13201:188;13205:262;13207:178;13211:176;13213:448;13215:567;13217:396;13219:114;13221:358;13223:143;13225:515;13227:226;13229:325;13231:93;13233:569;13235:632;13237:422;13239:152;13241:126;13243:253;13245:429;13247:300;13249:155;13251:342;13253:261;13255:585;13257:276;13259:23;13261:696;13263:90;13265:178;13267:105;13269:174;13271:192;13273:378;13275:264;13277:565;13279:425;13281:320;13283:122;13285:332;13287:1307;13289:222;13291:165;13293:381;13295:556;13297:302;13299:500;13301:278;13303:264;13305:591;13307:131;13309:50;13311:173;13313:263;13315:258;13317:308;13319:179;13321:419;15001:237;15003:238;15007:235;15009:293;16001:231;16003:117;16005:254;16007:176;16009:272;16011:163;16013:173;16015:164;16017:166;16019:274;16021:94;16023:139;16025:0;16027:263;16029:59;16031:188;16033:233;16035:239;16037:60;16039:181;16041:38;16043:82;16045:183;16047:158;16049:135;16051:51;16053:278;16055:255;16057:105;16059:175;16061:129;16063:177;16065:54;16067:168;16069:145;16071:70;16073:183;16075:220;16077:110;16079:396;16081:85;16083:242;16085:327;16087:100;17001:346;17003:1316;17005:39;17007:171;17009:134;17011:132;17015:47;17017:518;17019:487;17021:185;17023:189;17025:60;17027:146;17029:278;17031:620;17033:289;17035:115;17037:276;17039:188;17041:223;17043:89;17045:294;17049:181;17051:135;17053:252;17055:160;17057:115;17059:180;17061:203;17063:101;17065:55;17067:76;17069:207;17073:130;17075:136;17077:419;17081:603;17083:132;17085:131;17087:262;17089:166;17091:318;17093:104;17095:355;17097:154;17099:125;17101:107;17103:142;17105:184;17107:233;17109:257;17111:96;17113:287;17115:390;17117:170;17119:249;17121:347;17123:161;17125:364;17127:318;17129:84;17131:96;17133:31;17135:132;17137:169;17141:71;17143:524;17145:131;17147:167;17149:94;17153:351;17155:12;17157:97;17159:334;17161:347;17163:615;17165:346;17167:815;17169:140;17171:28;17173:52;17175:41;17177:128;17179:241;17181:212;17183:705;17185:157;17187:231;17189:332;17191:283;17193:278;17195:191;17197:163;17199:63;17201:887;17203:73;18003:296;18005:96;18009:49;18011:187;18013:187;18017:70;18019:356;18023:107;18025:238;18027:161;18033:117;18035:271;18037:395;18039:357;18043:132;18047:36;18049:49;18051:115;18053:234;18055:39;18057:33;18059:118;18061:82;18063:176;18065:16;18067:431;18069:33;18071:223;18075:100;18079:261;18081:284;18083:109;18085:159;18087:103;18089:395;18091:302;18093:315;18095:211;18097:1251;18103:147;18105:307;18107:837;18111:22;18113:158;18121:64;18125:58;18127:97;18129:305;18137:30;18141:426;18143:194;18145:535;18149:97;18151:70;18153:128;18157:243;18159:132;18163:409;18167:233;18169:51;18173:223;18179:18;18181:62;19001:103;19003:66;19005:39;19007:219;19009:70;19013:511;19015:277;19017:378;19019:48;19021:311;19023:10;19025:46;19027:63;19029:238;19031:95;19033:133;19035:175;19037:173;19039:140;19041:149;19043:60;19045:484;19047:59;19049:192;19051:114;19055:147;19057:518;19059:131;19061:210;19063:393;19065:279;19067:175;19071:397;19073:77;19075:97;19077:33;19079:211;19081:117;19083:106;19085:32;19087:225;19089:63;19091:57;19093:162;19095:104;19097:82;19099:253;19101:84;19103:271;19107:136;19109:158;19111:480;19113:226;19115:156;19117:184;19119:134;19121:112;19123:268;19125:274;19127:452;19129:287;19131:74;19133:143;19135:81;19137:424;19139:429;19141:219;19143:90;19145:266;19147:291;19149:103;19151:114;19153:392;19155:373;19157:199;19159:59;19161:50;19163:494;19167:43;19169:142;19171:322;19173:41;19175:219;19177:116;19179:315;19181:337;19183:322;19185:117;19187:469;19189:114;19191:43;19193:355;19195:93;19197:74;20001:319;20003:237;20005:288;20007:297;20009:364;20011:522;20013:213;20015:182;20017:150;20021:318;20023:151;20025:188;20027:168;20029:403;20031:96;20035:335;20037:313;20039:171;20041:153;20043:109;20045:225;20047:129;20049:0;20051:294;20053:98;20055:495;20057:367;20059:311;20061:484;20065:116;20067:192;20069:157;20071:152;20073:224;20075:124;20077:387;20079:384;20081:160;20083:78;20085:176;20087:199;20091:157;20093:242;20095:179;20097:39;20099:426;20101:208;20103:417;20105:32;20107:120;20109:142;20111:175;20113:146;20115:100;20117:146;20121:204;20123:188;20125:575;20127:107;20129:412;20131:118;20133:277;20135:166;20137:90;20139:144;20141:134;20143:59;20145:276;20147:138;20149:230;20151:194;20153:215;20155:355;20157:169;20159:96;20161:259;20163:77;20165:144;20167:366;20169:397;20171:320;20173:725;20175:299;20177:444;20179:117;20181:240;20183:48;20185:199;20189:88;20191:202;20193:234;20195:204;20197:156;20199:0;20201:72;20203:278;20205:237;20207:287;20209:704;21001:40;21003:102;21005:89;21007:66;21009:124;21011:29;21013:170;21015:132;21017:127;21019:150;21021:145;21023:50;21025:30;21027:62;21029:122;21031:78;21033:193;21035:162;21037:164;21039:41;21041:92;21043:54;21045:35;21047:225;21049:179;21051:81;21053:54;21055:82;21057:37;21059:177;21061:83;21063:26;21065:45;21067:369;21069:55;21071:52;21073:269;21075:108;21077:59;21079:91;21081:77;21083:129;21085:93;21087:32;21089:48;21091:52;21093:158;21095:61;21097:129;21099:46;21101:177;21103:30;21105:97;21107:119;21109:37;21111:612;21113:146;21115:73;21117:216;21119:20;21121:66;21123:57;21125:91;21127:60;21129:29;21131:38;21133:54;21135:33;21137:38;21139:59;21141:171;21143:30;21145:233;21147:36;21149:63;21151:173;21153:31;21155:100;21157:85;21159:61;21161:164;21163:77;21165:32;21167:96;21169:66;21171:29;21173:136;21175:23;21177:79;21179:108;21181:85;21183:122;21185:82;21187:19;21189:78;21191:57;21193:62;21195:48;21197:61;21199:119;21201:0;21203:74;21205:80;21207:70;21209:161;21211:118;21213:180;21215:45;21217:161;21219:84;21221:112;21223:34;21225:97;21227:222;21229:54;21231:78;21233:48;21235:97;21237:76;21239:78;22001:443;22003:124;22005:337;22007:319;22009:584;22011:109;22013:410;22015:480;22017:688;22019:626;22021:221;22023:252;22025:377;22027:155;22029:735;22031:448;22033:583;22035:640;22037:431;22039:191;22041:120;22043:55;22045:196;22047:1096;22049:144;22051:434;22053:346;22055:506;22057:279;22059:246;22061:402;22063:355;22065:585;22067:571;22069:638;22071:1025;22073:1378;22075:148;22077:513;22079:1014;22081:508;22083:485;22085:112;22087:239;22089:333;22091:340;22093:580;22095:145;22097:674;22099:263;22101:517;22103:165;22105:870;22107:151;22109:404;22111:271;22113:387;22115:292;22117:678;22119:368;22121:351;22123:402;22125:261;22127:485;23001:139;23003:120;23005:128;23007:111;23009:60;23011:168;23013:53;23015:154;23017:112;23019:86;23021:118;23023:37;23025:136;23027:73;23029:123;23031:151;24001:311;24003:453;24005:511;24009:150;24011:259;24013:188;24015:427;24017:357;24019:456;24021:249;24023:223;24025:234;24027:214;24029:220;24031:173;24033:423;24035:233;24037:221;24039:357;24041:243;24043:312;24045:469;24047:334;24510:1566;25001:400;25003:420;25005:504;25009:368;25011:407;25013:616;25015:271;25017:185;25019:158;25021:193;25023:373;25025:752;25027:436;26001:120;26003:207;26005:246;26007:304;26009:118;26011:256;26013:333;26015:171;26017:328;26019:126;26021:428;26023:277;26025:644;26027:223;26029:158;26031:133;26033:288;26035:350;26037:94;26039:264;26041:187;26045:244;26047:173;26049:653;26051:220;26053:100;26055:224;26057:203;26059:184;26061:156;26063:163;26065:609;26067:247;26069:267;26071:189;26073:252;26075:476;26077:534;26079:368;26081:373;26083:206;26085:329;26087:187;26089:78;26091:189;26093:117;26095:389;26097:274;26099:293;26101:260;26103:193;26105:284;26107:587;26109:222;26111:126;26113:210;26115:240;26117:377;26119:81;26121:440;26123:306;26125:178;26127:469;26129:399;26131:324;26133:286;26135:267;26137:256;26139:243;26141:93;26143:312;26145:634;26147:319;26149:301;26151:264;26155:264;26157:273;26159:348;26161:303;26163:1016;26165:419;27001:112;27003:127;27005:75;27007:257;27009:142;27011:30;27013:200;27015:73;27017:172;27019:62;27021:236;27023:91;27025:68;27027:135;27029:220;27031:67;27033:117;27035:200;27037:141;27039:100;27041:122;27043:68;27045:46;27047:93;27049:130;27051:17;27053:449;27055:53;27057:130;27059:108;27061:164;27063:25;27065:142;27067:175;27069:22;27071:127;27073:36;27075:80;27077:51;27079:50;27081:164;27083:108;27085:92;27087:209;27089:27;27091:112;27093:106;27095:136;27097:32;27099:208;27101:59;27103:101;27105:117;27107:8;27109:165;27111:99;27113:105;27115:266;27117:33;27119:193;27121:73;27123:423;27125:12;27127:119;27129:114;27131:154;27133:744;27135:10;27137:239;27139:99;27141:104;27143:54;27145:199;27147:126;27149:148;27151:85;27153:105;27155:162;27157:82;27159:79;27161:89;27163:94;27165:173;27167:101;27169:95;27171:76;27173:121;28001:304;28019:60;28021:280;28025:276;28033:161;28035:196;28039:59;28041:109;28045:124;28047:234;28049:755;28057:107;28059:220;28063:252;28067:224;28069:99;28073:58;28075:359;28083:614;28085:108;28089:155;28091:293;28093:374;28105:176;28107:446;28121:64;28123:483;28131:175;28141:26;28143:429;28149:344;28151:283;29001:248;29003:184;29005:103;29007:183;29009:242;29011:283;29013:473;29015:435;29017:438;29019:362;29021:463;29023:503;29025:190;29027:368;29029:263;29031:362;29033:155;29035:430;29037:185;29039:370;29041:439;29043:164;29045:125;29049:456;29051:257;29053:99;29055:163;29057:304;29059:323;29061:146;29063:135;29065:93;29067:175;29069:502;29071:195;29073:145;29075:52;29077:770;29079:78;29081:58;29083:312;29085:11;29087:180;29089:117;29091:263;29093:276;29095:941;29097:416;29099:192;29101:191;29103:0;29105:291;29107:112;29109:448;29111:147;29113:285;29115:323;29117:218;29119:585;29121:234;29123:341;29125:142;29127:275;29129:41;29131:350;29133:464;29135:195;29137:87;29139:238;29141:226;29143:173;29145:255;29147:159;29149:164;29151:56;29153:143;29155:887;29157:318;29159:361;29161:340;29163:116;29165:134;29167:393;29169:268;29171:0;29173:152;29175:106;29177:468;29179:201;29181:361;29183:126;29185:375;29186:301;29187:294;29189:344;29195:199;29197:160;29199:122;29201:936;29203:334;29205:57;29207:133;29209:472;29211:205;29213:347;29215:130;29217:578;29219:415;29221:375;29223:194;29225:181;29227:73;29229:276;29510:1820;30001:107;30003:533;30005:133;30007:438;30009:234;30011:0;30013:241;30017:210;30019:28;30021:263;30023:390;30025:188;30027:502;30029:305;30031:226;30033:38;30035:225;30037:239;30039:140;30041:467;30043:318;30045:179;30047:446;30049:424;30051:330;30053:203;30055:59;30057:89;30059:106;30061:93;30063:345;30065:551;30067:170;30071:240;30073:105;30075:0;30077:456;30079:214;30081:198;30083:282;30085:611;30087:138;30089:225;30091:306;30093:318;30095:211;30097:96;30099:222;30101:473;30103:0;30105:136;30107:236;30109:0;30111:362;31001:231;31003:98;31005:0;31013:221;31017:0;31019:193;31021:82;31023:61;31025:126;31027:41;31029:126;31031:240;31033:290;31035:124;31039:22;31041:139;31043:234;31045:144;31047:152;31049:0;31051:28;31053:197;31055:486;31059:18;31061:33;31065:62;31067:437;31071:49;31073:77;31079:288;31081:202;31085:324;31087:122;31089:77;31091:0;31095:780;31097:117;31099:99;31101:106;31103:0;31105:218;31107:53;31109:326;31111:274;31119:142;31121:64;31123:59;31127:99;31131:75;31133:19;31135:34;31137:97;31139:74;31141:102;31143:10;31145:96;31147:37;31149:0;31151:236;31153:85;31155:62;31157:205;31159:57;31161:191;31163:49;31167:58;31169:116;31173:62;31175:97;31177:72;31181:110;31183:203;31185:22;32001:211;32003:757;32005:152;32007:404;32009:118;32011:338;32013:327;32015:620;32017:39;32019:270;32021:135;32023:167;32027:713;32029:892;32031:439;32033:221;32510:291;33001:239;33003:181;33005:187;33007:159;33009:167;33011:273;33013:158;33015:117;33017:236;33019:175;34001:373;34003:84;34005:163;34007:465;34009:236;34011:516;34013:606;34015:116;34017:342;34019:42;34021:375;34023:149;34025:150;34027:63;34029:99;34031:382;34033:266;34035:64;34037:54;34039:357;34041:71;35001:945;35003:158;35005:622;35006:543;35007:274;35009:407;35011:218;35013:283;35015:567;35019:512;35023:505;35025:439;35027:380;35028:178;35029:701;35031:710;35033:120;35035:355;35037:480;35039:602;35041:478;35043:246;35045:744;35047:480;35049:326;35051:532;35053:515;35055:417;35057:396;35059:130;35061:917;36001:348;36003:195;36005:586;36007:315;36009:197;36011:241;36013:271;36015:193;36017:183;36019:157;36021:146;36023:90;36025:193;36027:204;36029:428;36031:167;36033:183;36035:204;36037:220;36039:225;36041:74;36043:211;36045:213;36047:586;36049:132;36051:123;36053:151;36055:326;36057:142;36059:144;36061:586;36063:395;36065:283;36067:318;36069:153;36071:245;36073:172;36075:212;36077:148;36079:48;36081:598;36083:305;36085:598;36087:121;36089:146;36091:103;36093:429;36095:90;36097:71;36099:201;36101:178;36103:124;36105:261;36107:115;36109:123;36111:174;36113:138;36115:141;36117:178;36119:221;36121:111;36123:76;37001:382;37003:193;37005:140;37007:428;37009:81;37011:174;37013:298;37015:169;37017:224;37019:141;37021:263;37023:179;37025:117;37027:169;37029:63;37033:255;37035:267;37037:165;37039:213;37041:454;37043:244;37045:188;37047:388;37049:249;37051:548;37053:171;37055:247;37057:181;37059:148;37061:236;37063:666;37065:481;37067:576;37069:142;37071:390;37075:292;37077:293;37081:453;37083:461;37085:243;37087:278;37089:121;37091:304;37093:124;37097:254;37099:214;37101:185;37105:181;37107:753;37109:153;37111:158;37113:110;37115:33;37117:432;37119:584;37123:237;37125:155;37127:444;37129:447;37131:253;37133:209;37135:160;37137:165;37139:382;37141:150;37143:151;37145:225;37147:414;37149:63;37151:156;37153:494;37155:461;37157:245;37159:391;37161:196;37163:227;37165:694;37167:266;37169:217;37171:173;37173:195;37175:131;37177:211;37179:188;37181:581;37183:115;37185:211;37187:285;37189:121;37191:407;37193:209;37195:403;37197:255;37199:43;38001:64;38003:181;38005:29;38007:54;38009:82;38011:108;38013:63;38015:250;38017:309;38019:79;38021:69;38023:0;38025:186;38027:169;38029:59;38031:19;38033:81;38035:243;38037:85;38039:44;38041:37;38043:63;38045:49;38047:26;38049:50;38051:74;38053:369;38055:103;38057:126;38059:223;38061:165;38063:134;38065:54;38067:86;38069:138;38071:143;38073:129;38075:77;38077:129;38079:41;38081:91;38083:116;38085:11;38087:0;38089:151;38091:52;38093:285;38097:99;38099:165;38101:256;38103:133;38105:373;39001:86;39003:395;39005:103;39007:135;39009:112;39011:58;39013:137;39015:67;39017:270;39021:104;39023:368;39025:111;39027:82;39029:58;39031:107;39033:143;39035:646;39037:114;39039:124;39041:100;39043:121;39045:166;39047:216;39049:423;39051:105;39053:136;39055:36;39057:124;39061:468;39063:153;39065:97;39067:146;39069:107;39071:92;39073:110;39075:21;39079:147;39081:112;39083:113;39085:203;39087:163;39089:100;39091:104;39093:164;39095:824;39097:73;39099:279;39101:215;39103:57;39105:162;39107:83;39109:108;39111:68;39113:399;39115:230;39117:61;39119:183;39121:0;39123:113;39125:97;39127:115;39129:127;39131:82;39133:117;39135:74;39137:71;39139:237;39141:247;39143:185;39145:188;39147:172;39149:125;39151:328;39153:329;39155:237;39157:47;39159:54;39161:137;39163:114;39165:68;39167:98;39169:118;39173:77;39175:93;40001:454;40003:136;40005:105;40007:55;40009:177;40011:133;40013:206;40015:259;40017:432;40019:669;40021:234;40023:306;40025:134;40027:345;40029:96;40031:701;40033:25;40035:126;40037:215;40039:153;40041:161;40043:41;40045:155;40047:343;40049:260;40051:266;40053:66;40055:107;40057:321;40059:26;40061:100;40063:146;40065:294;40067:150;40069:132;40071:567;40073:100;40075:180;40077:214;40079:255;40081:209;40083:173;40085:101;40087:128;40089:235;40091:248;40093:39;40095:146;40097:288;40099:216;40101:717;40103:170;40105:223;40107:265;40109:598;40111:311;40113:277;40115:182;40117:289;40119:280;40121:226;40123:317;40125:474;40127:207;40129:172;40131:215;40133:303;40135:334;40137:175;40139:196;40141:246;40143:685;40145:241;40147:239;40149:330;40151:92;40153:233;41001:264;41003:128;41005:160;41007:163;41009:133;41011:170;41013:346;41015:108;41017:169;41019:219;41021:0;41023:69;41025:230;41027:147;41029:335;41031:222;41033:223;41035:218;41039:330;41041:347;41043:112;41045:226;41047:233;41049:331;41051:474;41053:230;41055:58;41057:97;41059:223;41061:137;41063:0;41065:159;41067:169;41069:184;41071:128;42001:134;42003:395;42005:108;42007:265;42009:80;42011:300;42013:224;42015:181;42017:96;42019:100;42021:169;42023:126;42025:249;42027:89;42029:135;42031:128;42033:266;42035:155;42037:174;42039:97;42041:86;42043:403;42045:396;42047:107;42049:225;42051:205;42053:468;42055:146;42057:216;42059:187;42061:182;42063:284;42065:135;42067:85;42069:213;42071:170;42073:229;42075:154;42077:231;42079:264;42081:212;42083:288;42085:216;42087:131;42089:235;42091:135;42093:277;42095:212;42097:251;42099:188;42101:1001;42103:147;42105:222;42107:319;42109:188;42111:115;42113:79;42115:126;42117:120;42119:67;42121:135;42123:186;42125:176;42127:111;42129:169;42131:136;42133:220;44001:70;44003:112;44005:164;44007:312;44009:75;45001:341;45003:453;45005:482;45007:600;45009:419;45011:730;45013:389;45015:338;45017:313;45019:426;45021:390;45023:689;45025:440;45027:455;45029:808;45031:676;45033:914;45035:461;45037:99;45039:726;45041:560;45043:477;45045:533;45047:617;45049:723;45051:569;45053:318;45055:349;45057:410;45059:551;45061:610;45063:346;45065:240;45067:742;45069:895;45071:290;45073:370;45075:501;45077:342;45079:796;45081:312;45083:419;45085:621;45087:671;45089:531;45091:384;46003:18;46005:258;46007:451;46009:14;46011:114;46013:312;46015:662;46019:155;46021:37;46023:161;46025:111;46027:243;46029:287;46031:12;46033:47;46035:415;46039:35;46041:0;46043:83;46045:25;46047:172;46049:0;46057:50;46059:30;46061:29;46063:79;46065:451;46067:28;46073:0;46079:69;46081:176;46083:288;46087:27;46089:41;46091:209;46093:124;46095:191;46097:22;46099:403;46101:242;46102:0;46103:562;46105:16;46107:0;46109:126;46111:340;46115:23;46117:135;46119:35;46123:147;46125:139;46127:146;46129:261;46135:290;46137:0;47001:401;47003:425;47005:152;47007:173;47009:354;47011:554;47013:419;47015:177;47017:254;47019:271;47021:283;47023:263;47025:317;47027:283;47029:608;47031:458;47033:404;47035:297;47037:1105;47039:257;47041:303;47043:497;47045:771;47047:258;47049:167;47051:382;47053:553;47055:311;47057:210;47059:317;47061:402;47063:476;47065:663;47067:121;47069:626;47071:521;47073:275;47075:1088;47077:446;47079:334;47081:383;47083:220;47085:259;47087:169;47089:247;47091:628;47093:506;47095:210;47097:681;47099:462;47101:484;47103:463;47105:221;47107:515;47109:373;47111:288;47113:834;47115:288;47117:512;47119:453;47121:430;47123:475;47125:566;47127:111;47129:194;47131:436;47133:217;47135:253;47137:204;47139:224;47141:397;47143:280;47145:334;47147:426;47149:492;47151:230;47153:389;47155:311;47157:1346;47159:237;47161:439;47163:484;47165:249;47167:668;47169:496;47171:251;47173:295;47175:274;47177:458;47179:332;47181:297;47183:204;47185:254;47187:140;47189:303;48001:417;48003:494;48005:312;48007:477;48009:202;48011:153;48013:222;48015:238;48017:160;48019:138;48021:407;48023:236;48025:252;48027:411;48029:533;48031:137;48033:466;48035:82;48037:514;48039:183;48041:317;48043:163;48045:0;48047:234;48049:314;48051:174;48053:248;48055:219;48057:512;48059:88;48061:319;48063:337;48065:377;48067:377;48069:109;48071:348;48073:395;48077:130;48079:203;48081:31;48083:211;48085:157;48087:162;48089:221;48091:274;48093:230;48095:12;48097:343;48099:229;48101:280;48103:109;48105:132;48107:83;48109:0;48111:641;48113:480;48115:434;48117:310;48119:19;48121:170;48123:538;48125:317;48127:85;48129:316;48131:611;48133:213;48135:809;48137:160;48139:142;48141:364;48143:151;48145:162;48147:145;48149:261;48151:314;48153:468;48155:0;48157:246;48159:253;48161:155;48163:237;48165:73;48167:289;48169:118;48171:50;48173:0;48175:211;48177:652;48179:497;48181:273;48183:454;48185:393;48187:195;48189:222;48191:269;48193:129;48195:220;48197:42;48199:157;48201:730;48203:347;48205:364;48207:121;48209:244;48211:324;48213:340;48215:312;48217:171;48219:448;48221:176;48223:147;48225:214;48227:607;48229:105;48231:365;48233:483;48235:63;48237:219;48239:208;48241:340;48243:206;48245:707;48247:77;48249:583;48251:187;48253:269;48255:262;48257:234;48259:109;48261:978;48263:319;48265:238;48267:102;48269:0;48271:26;48273:500;48275:221;48277:386;48279:341;48281:141;48283:85;48285:154;48287:253;48289:111;48291:410;48293:373;48295:125;48297:320;48299:141;48301:452;48303:863;48305:121;48307:48;48309:423;48311:123;48313:314;48315:645;48317:186;48319:73;48321:347;48323:179;48325:211;48327:257;48329:314;48331:230;48333:31;48335:174;48337:166;48339:175;48341:209;48343:320;48345:0;48347:291;48349:354;48351:64;48353:394;48355:685;48357:270;48359:143;48361:324;48363:192;48365:283;48367:131;48369:82;48371:348;48373:286;48375:640;48377:87;48379:112;48381:547;48383:53;48385:90;48387:297;48389:407;48391:336;48393:116;48395:391;48397:97;48399:173;48401:380;48403:333;48405:355;48407:207;48409:361;48411:110;48413:0;48415:298;48417:104;48419:289;48421:145;48423:335;48425:108;48427:263;48429:188;48431:113;48433:71;48435:139;48437:519;48439:403;48441:426;48443:178;48445:254;48447:0;48449:353;48451:318;48453:370;48455:188;48457:297;48459:299;48461:84;48463:268;48465:138;48467:118;48469:425;48471:375;48473:344;48475:495;48477:236;48479:382;48481:439;48483:121;48485:380;48487:323;48489:731;48491:165;48493:135;48495:125;48497:162;48499:175;48501:182;48503:169;48505:96;48507:177;49001:54;49003:130;49005:65;49007:131;49009:87;49011:103;49013:424;49015:167;49019:269;49021:278;49023:85;49025:311;49027:283;49031:66;49033:86;49035:384;49037:93;49039:64;49041:100;49043:138;49045:283;49047:124;49049:78;49051:93;49053:154;49057:247;50001:79;50003:156;50005:113;50007:130;50009:16;50011:140;50013:43;50015:53;50017:19;50019:139;50021:162;50023:101;50025:167;50027:91;51001:226;51003:100;51005:196;51007:117;51009:133;51011:114;51013:149;51015:125;51017:111;51019:83;51021:76;51023:106;51025:132;51027:216;51029:129;51031:199;51033:143;51035:98;51036:71;51037:218;51041:136;51043:73;51045:48;51047:159;51049:180;51051:195;51053:250;51057:211;51059:96;51061:65;51063:128;51065:100;51067:150;51069:112;51071:147;51073:114;51075:116;51077:119;51079:118;51081:123;51083:207;51085:128;51087:175;51089:227;51091:91;51093:144;51095:122;51097:140;51099:106;51101:71;51103:155;51105:115;51107:100;51109:189;51111:167;51113:92;51115:40;51117:248;51119:217;51121:128;51125:143;51127:146;51131:100;51133:181;51135:239;51137:111;51139:154;51141:146;51143:81;51145:73;51147:205;51149:111;51153:186;51155:253;51157:41;51159:119;51161:184;51163:141;51165:112;51167:185;51169:101;51171:178;51173:203;51175:125;51177:172;51179:197;51181:226;51183:103;51185:208;51187:138;51191:155;51193:139;51195:214;51197:122;51199:162;51510:186;51520:267;51530:98;51540:480;51550:423;51570:290;51580:247;51590:623;51595:597;51600:85;51610:158;51620:310;51630:423;51640:317;51650:295;51660:214;51670:425;51678:124;51680:423;51683:309;51685:148;51690:282;51700:456;51710:603;51720:365;51730:714;51735:129;51740:707;51750:582;51760:596;51770:382;51775:106;51790:153;51800:276;51810:152;51820:187;51830:182;51840:272;53001:248;53003:211;53005:195;53007:148;53009:280;53011:220;53013:38;53015:259;53017:99;53019:112;53021:211;53023:89;53025:278;53027:244;53029:107;53031:212;53033:341;53035:263;53037:110;53039:87;53041:193;53043:92;53045:220;53047:176;53049:157;53051:130;53053:458;53055:52;53057:195;53059:88;53061:205;53063:353;53065:105;53067:237;53069:123;53071:239;53073:194;53075:181;53077:273;54001:451;54003:168;54005:250;54007:262;54009:131;54011:461;54013:219;54017:271;54019:278;54021:249;54023:224;54025:124;54027:227;54029:143;54031:429;54033:212;54035:306;54037:187;54039:616;54041:79;54045:558;54047:428;54049:296;54051:241;54053:120;54055:461;54057:242;54059:282;54061:250;54063:108;54065:407;54067:725;54069:678;54073:135;54075:306;54077:230;54079:371;54081:478;54083:474;54085:83;54087:264;54089:181;54095:229;54097:57;54099:186;54103:89;54105:246;54107:300;54109:626;55001:188;55003:262;55005:46;55007:209;55009:250;55011:55;55013:227;55015:121;55017:125;55019:48;55021:145;55023:116;55025:227;55027:89;55029:43;55031:185;55033:160;55035:142;55037:89;55039:191;55041:243;55043:147;55045:83;55047:42;55049:124;55051:69;55053:90;55055:148;55057:243;55059:234;55061:96;55063:138;55065:90;55067:65;55069:181;55071:188;55073:115;55075:40;55077:33;55078:0;55079:1020;55081:140;55085:172;55087:153;55089:59;55091:117;55093:144;55095:274;55097:113;55099:62;55101:210;55103:11;55105:231;55107:184;55109:63;55111:111;55113:186;55115:83;55117:159;55119:95;55121:61;55123:59;55125:47;55127:86;55129:203;55131:69;55133:68;55135:187;55137:102;55139:169;55141:33;56001:138;56003:100;56005:278;56007:236;56009:365;56011:120;56013:161;56015:350;56017:105;56019:134;56021:206;56023:118;56025:194;56029:193;56031:184;56033:151;56035:66;56037:300;56041:71;56043:78;56045:157';
+const ST_FIPS={"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","11":"DC","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY"};
+const CRIME=Object.fromEntries(CRIME_RAW.split(';').map(x=>{const [f,v]=x.split(':');return[f,+v]}));
+const CR_CLASS=[[0,100,.07],[100,200,.17],[200,350,.3],[350,550,.45],[550,1e9,.62]];
+const crOp=v=>v==null?0:CR_CLASS.find(c=>v>=c[0]&&v<c[1])[2];
+let crimeOn=store.get('rt.crime',false),crimeLayer=null,crimeLoading=false,crimeCtl=null;
+const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
+function crimeInit(){map.createPane('crime').style.zIndex=350;
+  const C2=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl');L.DomEvent.disableClickPropagation(d);
+    d.addEventListener('click',e=>{if(e.target.closest('button'))setCrime(!crimeOn)});d.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS')crKeyOpen=e.target.open},true);return d}});
+  crimeCtl=new C2().addTo(map);renderCrimeCtl();if(crimeOn)setCrime(true);scInit()}
+function renderCrimeCtl(msg){if(!crimeCtl)return;const d=crimeCtl.getContainer();
+  d.innerHTML=`<button aria-pressed="${crimeOn}"><span class="tg"></span>Crime overlay</button>`+(crimeOn||msg?`<div class="crkey">${msg?`<p>${esc(msg)}</p>`:`<details ${crKeyOpen?'open':''}><summary>Violent crime per 100,000 people, by county</summary><div class="crkey" style="padding:6px 0 0">
+    ${CR_CLASS.map(([a,b,o])=>`<span class="crr"><i style="background:rgba(200,20,20,${o})"></i>${b>1e8?a+' or more':a+'–'+b}</span>`).join('')}
+    <span class="crr"><i class="nd"></i>No data</span><small>US county median about 205. ${esc(CRIME_SRC)}. County-wide averages, not neighbourhood risk; reporting varies by agency.</small></div></details>`}</div>`:'')}
+let crKeyOpen=innerWidth>600;
+async function setCrime(on){crimeOn=on;store.set('rt.crime',on);renderCrimeCtl();
+  if(!on){if(crimeLayer)map.removeLayer(crimeLayer);return}
+  if(crimeLayer){crimeLayer.addTo(map);return}
+  if(crimeLoading)return;crimeLoading=true;renderCrimeCtl('Loading county map…');
+  try{if(!window.topojson)await loadScript('https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js');
+    const topo=await getJSON('https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json',{},45000);
+    const gj=topojson.feature(topo,topo.objects.counties);
+    crimeLayer=L.geoJSON(gj,{pane:'crime',renderer:L.canvas({pane:'crime',padding:.5}),
+      style:f=>{const v=CRIME[f.id];return{stroke:false,fillColor:'#c81414',fillOpacity:crOp(v)}},
+      onEachFeature:(f,l)=>{const v=CRIME[f.id],nm=`${f.properties.name} County, ${ST_FIPS[String(f.id).slice(0,2)]||''}`;
+        l.bindTooltip(v==null?`${esc(nm)}: no crime data reported`:`${esc(nm)}: ${v.toLocaleString()} violent crimes per 100,000 people a year`,{sticky:true})}});
+    if(crimeOn)crimeLayer.addTo(map);renderCrimeCtl()}
+  catch(e){crimeOn=false;store.set('rt.crime',false);renderCrimeCtl('Could not load the county map. Check your connection and try again.')}
+  finally{crimeLoading=false}}
+
+/* ---------- Tesla Superchargers near the route ----------
+   Site list from supercharge.info (community-maintained, all Supercharger sites worldwide),
+   loaded once when the overlay is first turned on. */
+const SC_RANGES=[3.2,8,16,40];  // km: about 2, 5, 10, 25 miles
+let scOn=store.get('rt.sc',false),scRange=store.get('rt.scr',8),SC=null,scLoading=false,scErr='',scCtl=null,scLayer=null;const SCN={};
+const SC_BOLT=(c)=>`<svg viewBox="0 0 24 30"><path d="M12 29C12 29 2 17.5 2 11a10 10 0 0 1 20 0c0 6.5-10 18-10 18Z" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M13.5 4.5 7.5 12.5h4l-1.2 6.5 6.2-8.2h-4.1z" fill="#fff"/></svg>`;
+function scInit(){scLayer=L.layerGroup();const C3=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl scctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
+    d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSC(!scOn)});
+    d.addEventListener('change',e=>{if(e.target.id==='scr'){scRange=+e.target.value;store.set('rt.scr',scRange);drawSC();R.forEach((r,i)=>r&&renderLeg(i))}});return d}});
+  scCtl=new C3().addTo(map);renderSCCtl();if(scOn)setSC(true)}
+function renderSCCtl(){if(!scCtl)return;const d=scCtl.getContainer(),n=new Set(R.flatMap(r=>r&&r.coords?scNear(r).map(x=>x.s.id):[])).size;
+  const lab=km=>units==='imperial'?Math.round(km/1.609)+' mi':Math.round(km)+' km';
+  d.innerHTML=`<button class="tgb" aria-pressed="${scOn}"><span class="tg"></span>Tesla Superchargers</button>`+(scOn?`<div class="crkey">${scLoading?'<p>Loading Supercharger sites…</p>':scErr?`<p>${esc(scErr)}</p>`:
+    `<label class="scr">Within <select id="scr">${SC_RANGES.map(k=>`<option value="${k}" ${k===scRange?'selected':''}>${lab(k)}</option>`).join('')}</select> of the route</label>
+     <span class="crr">${n} site${n===1?'':'s'} shown</span><span class="crr"><i class="scd"></i>Open</span><span class="crr"><i class="scd gy"></i>Temporarily closed</span>
+     <small>Locations from supercharge.info (community-maintained). Check the Tesla app for live stall availability.</small>`}</div>`:'')}
+async function setSC(on){scOn=on;store.set('rt.sc',on);scErr='';
+  if(on&&!SC&&!scLoading){scLoading=true;renderSCCtl();
+    try{const j=await getJSON('https://supercharge.info/service/supercharge/allSites',{},90000);
+      SC=j.filter(x=>x.gps&&['OPEN','EXPANDING','CLOSED_TEMP'].includes(x.status)).map(x=>({id:x.id,n:x.name,lat:x.gps.latitude,lon:x.gps.longitude,st:x.status,stalls:x.stallCount||0,kw:x.powerKilowatt||0,other:!!x.otherEVs,fac:x.facilityName||'',
+        addr:[x.address?.street,x.address?.city,x.address?.state].filter(Boolean).join(', ')}))}
+    catch(e){scErr='Could not load Supercharger sites. Check your connection and try again.';scOn=false;store.set('rt.sc',false)}
+    scLoading=false}
+  renderSCCtl();drawSC();R.forEach((r,i)=>r&&renderLeg(i))}
+function routeCum(rk){const rt=C.route[rk];if(rt._cum)return rt._cum;const c=rt.coords,cd=[0],ct=[0];
+  for(let k=1;k<c.length;k++){cd.push(cd[k-1]+hav(c[k-1][1],c[k-1][0],c[k][1],c[k][0]));ct.push(ct[k-1]+(rt.segs?rt.segs[k-1]:0))}
+  if(!rt.segs){const t=cd[cd.length-1]||1;for(let k=0;k<ct.length;k++)ct[k]=cd[k]/t*rt.dur}return rt._cum={cd,ct}}
+function scNear(r){if(!SC||!scOn||!r.rk||!C.route[r.rk])return[];const ck=r.rk+'|'+scRange;if(SCN[ck])return SCN[ck];
+  const c=r.coords,{cd,ct}=routeCum(r.rk),pad=scRange/111+.01;let a0=90,a1=-90,o0=180,o1=-180;c.forEach(([x,y])=>{a0=Math.min(a0,y);a1=Math.max(a1,y);o0=Math.min(o0,x);o1=Math.max(o1,x)});
+  const kx0=Math.cos((a0+a1)/2*Math.PI/180),out=[];
+  for(const s of SC){if(s.lat<a0-pad||s.lat>a1+pad||s.lon<o0-pad/kx0||s.lon>o1+pad/kx0)continue;const kx=111.32*Math.cos(s.lat*Math.PI/180),ky=110.57;let bd=1e9,bk=0,bq=0;
+    for(let k=1;k<c.length;k++){const [ax,ay]=c[k-1],[bx,by]=c[k];if(Math.abs(ay-s.lat)>pad+Math.abs(by-ay)+.05)continue;
+      const px=(s.lon-ax)*kx,py=(s.lat-ay)*ky,dx=(bx-ax)*kx,dy=(by-ay)*ky,L2=dx*dx+dy*dy,q=L2?Math.max(0,Math.min(1,(px*dx+py*dy)/L2)):0,d=Math.hypot(px-q*dx,py-q*dy);
+      if(d<bd){bd=d;bk=k;bq=q}}
+    if(bd<=scRange){const km=cd[bk-1]+(cd[bk]-cd[bk-1])*bq,t=ct[bk-1]+(ct[bk]-ct[bk-1])*bq;out.push({s,off:bd,km,t})}}
+  return SCN[ck]=out.sort((x,y)=>x.km-y.km)}
+function drawSC(){if(!map||!scLayer)return;scLayer.clearLayers();if(!scOn||!SC){map.removeLayer(scLayer);renderSCCtl();return}
+  const seen={};R.forEach((r,i)=>{if(!r||!r.coords)return;scNear(r).forEach(x=>{if(seen[x.s.id])return;seen[x.s.id]=1;const s=x.s,tz=S.stops[i].tz;
+    const g=`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travel_mode=driving`;
+    L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="scm${s.st==='CLOSED_TEMP'?' gy':''}">${SC_BOLT(s.st==='CLOSED_TEMP'?'#7a7f87':'#e31937')}</div>`,iconSize:[22,28],iconAnchor:[11,27]}),zIndexOffset:-100})
+      .bindTooltip(`${esc(s.n)}: ${s.stalls} stalls${s.kw?', '+s.kw+' kW':''}`)
+      .bindPopup(`<div class="scp"><b>${esc(s.n)} Supercharger</b>${s.st==='CLOSED_TEMP'?'<p class="err">Temporarily closed</p>':''}
+        <p>${s.stalls} stalls${s.kw?' · up to '+s.kw+' kW':''}${s.other?' · open to other EVs':''}</p><p class="mute">${esc(s.addr)}${s.fac?'<br>at '+esc(s.fac):''}</p>
+        <p>Leg ${i+1}: ${x.km<1.5?'near the start':x.km>r.dist/1000-1.5?'near the end':`about ${fT(r.start+x.t*1000,tz)}, ${U.dist(x.km*1000)} in`}, ${x.off<.5?'right by the route':U.dist(x.off*1000)+' off the route'}</p>
+        <a href="${g}" target="_blank" rel="noopener">Directions</a></div>`).addTo(scLayer)})});
+  scLayer.addTo(map);renderSCCtl()}
+function scLegHTML(r){if(!scOn||!SC)return'';const L0=scNear(r),tz=S.stops[R.indexOf(r)]?.tz,tot=r.dist/1000;
+  const pos=[0,...L0.filter(x=>x.s.st!=='CLOSED_TEMP').map(x=>x.km),tot];let gap=0,gi=0;for(let k=1;k<pos.length;k++)if(pos[k]-pos[k-1]>gap){gap=pos[k]-pos[k-1];gi=k}
+  const rl=units==='imperial'?Math.round(scRange/1.609)+' mi':Math.round(scRange)+' km';
+  if(!L0.length)return `<h3>Tesla Superchargers</h3><p class="mute">No Superchargers within ${rl} of this leg. Plan to arrive with enough charge, or widen the range on the map.</p>`;
+  const gapTxt=`Longest stretch without one: ${U.dist(gap*1000)}${gi===1?' from the start':gi===pos.length-1?' to the end':''}.`;
+  return `<h3>Tesla Superchargers</h3><details class="scl"><summary>${L0.length} within ${rl} of this leg · ${gapTxt}${gap>240?' <span class="badge b-warn">Plan charging carefully</span>':''}</summary><ul>`+
+    L0.map(x=>`<li><span class="sct">${fT(r.start+x.t*1000,tz)}</span><span><b>${esc(x.s.n)}</b>${x.s.st==='CLOSED_TEMP'?' <span class="err">(temporarily closed)</span>':''}<small>${x.km<1.5?'near the start':x.km>tot-1.5?'near the end':U.dist(x.km*1000)+' in'} · ${x.s.stalls} stalls${x.s.kw?' · '+x.s.kw+' kW':''}${x.off<.5?'':' · '+U.dist(x.off*1000)+' off route'}</small></span></li>`).join('')+'</ul></details>'}
+
+/* ---------- weather effects drawn over the route ----------
+   Each forecast point owns the stretch of road around it; that stretch shows the conditions
+   forecast for when you will be there. Particles are derived from fixed seeds each frame, so
+   panning and zooming never leave stale ones behind. */
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let FX=[],fxCv=null,fxCtx=null,fxOn=store.get('rt.fx',true),fxRaf=0,fxHidden=false,fitSig='';
+function fxOf(w,haz){if(!w||w.out)return null;const c=w.code,f={};
+  if([56,57,66,67].includes(c)){f.sleet=[57,67].includes(c)?1:.65;f.ice=1}
+  else if([71,73,75,77,85,86].includes(c)||w.sn>0.1)f.snow=[75,86].includes(c)||w.sn>=1.5?1:c===73?.7:.45;
+  else if(c>=95){f.rain=1;f.bolt=1}
+  else if([61,63,65,80,81,82].includes(c))f.rain=c===65||c===82?1:c===63||c===81?.7:.45;
+  else if([51,53,55].includes(c))f.rain=.25;
+  else if(w.pr>0.2)f.rain=.35;
+  if([45,48].includes(c)||(w.vis!=null&&w.vis<1000))f.fog=w.vis!=null&&w.vis<250?1:.65;
+  if(w.gu>=60)f.wind=w.gu>=90?1:.6;
+  if(haz.some(h=>h.t==='Possible black ice'))f.ice=f.ice||.7;
+  if(w.temp>=38)f.heat=1;
+  if(!Object.keys(f).length)return null;
+  const to=((w.wd??270)+180)*Math.PI/180;f.vx=Math.sin(to);f.vy=-Math.cos(to);f.ws=Math.min(1,(w.ws||10)/60);return f}
+const rnd=(i,k)=>{const x=Math.sin(i*127.1+k*311.7)*43758.5453;return x-Math.floor(x)};
+function buildFx(){FX=[];if(!map)return;
+  R.forEach(r=>{if(!r||!r.coords||!r.samples)return;const P=r.samples;
+    P.forEach((p,k)=>{const f=fxOf(p.w,p.haz||[]);if(!f)return;
+      const a=k?Math.round((P[k-1].idx+p.idx)/2):0,b=k<P.length-1?Math.round((p.idx+P[k+1].idx)/2):r.coords.length-1;if(b<=a)return;
+      const st=Math.max(1,Math.ceil((b-a)/18)),ll=[];for(let j=a;j<b;j+=st)ll.push(L.latLng(r.coords[j][1],r.coords[j][0]));ll.push(L.latLng(r.coords[b][1],r.coords[b][0]));
+      FX.push({ll,f,id:FX.length+1})})});
+  renderLegend();fxKick()}
+function renderLegend(){let el=$('#fxkey');if(!el){el=document.createElement('div');el.id='fxkey';$('#mapwrap').appendChild(el);
+    el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick()}})}
+  const has=k=>FX.some(x=>x.f[k]);const items=[['rain','Rain',FX.some(x=>x.f.rain&&!x.f.bolt)],['bolt','Thunderstorms',has('bolt')],['snow','Snow',has('snow')],['sleet','Sleet / freezing rain',has('sleet')],['ice','Icy road',has('ice')],['fog','Fog',has('fog')],['wind','Strong wind',has('wind')],['heat','Extreme heat',has('heat')]].filter(x=>x[2]);
+  const inc=R.some(r=>r&&r.rk&&legIncidents(r).length);
+  el.hidden=!items.length&&!inc;
+  el.innerHTML=`<div class="fxh"><b>On the road when you pass</b><button aria-pressed="${fxOn}">${fxOn?'Hide effects':'Show effects'}</button></div>`+
+    items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')}
+function fxKick(){if(!fxRaf&&fxCv)fxRaf=requestAnimationFrame(fxFrame)}
+function fxInit(){const pane=map.createPane('fx');pane.style.zIndex=450;pane.style.pointerEvents='none';
+  fxCv=L.DomUtil.create('canvas','',pane);fxCtx=fxCv.getContext('2d');
+  map.on('zoomstart',()=>{fxHidden=true;fxCv.style.opacity=0});map.on('zoomend',()=>{fxHidden=false;fxCv.style.opacity=1;fxKick()});
+  map.on('move resize viewreset',fxKick);document.addEventListener('visibilitychange',fxKick)}
+function fxFrame(now){fxRaf=0;if(!map||!fxCv)return;const sz=map.getSize(),dpr=Math.min(2,devicePixelRatio||1),c=fxCtx;
+  if(fxCv.width!==Math.round(sz.x*dpr)||fxCv.height!==Math.round(sz.y*dpr)){fxCv.width=Math.round(sz.x*dpr);fxCv.height=Math.round(sz.y*dpr);fxCv.style.width=sz.x+'px';fxCv.style.height=sz.y+'px'}
+  L.DomUtil.setPosition(fxCv,map.containerPointToLayerPoint([0,0]));c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,sz.x,sz.y);
+  if(!fxOn||fxHidden||!FX.length)return;
+  const t=RM?7.3:now/1000,z=map.getZoom(),sc=Math.max(.65,Math.min(1.5,.5+z*.09)),H=30*sc,W=12*sc;
+  for(const s of FX){const pts=s.ll.map(l=>map.latLngToContainerPoint(l));let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
+    if(x1<-60||y1<-60||x0>sz.x+60||y0>sz.y+H+60)continue;
+    const cum=[0];for(let k=1;k<pts.length;k++)cum.push(cum[k-1]+Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y));const len=cum[cum.length-1];if(len<1)continue;
+    const at=u=>{const d=u*len;let k=1;while(k<cum.length-1&&cum[k]<d)k++;const a=pts[k-1],b=pts[k],q=(d-cum[k-1])/((cum[k]-cum[k-1])||1);return{x:a.x+(b.x-a.x)*q,y:a.y+(b.y-a.y)*q}};
+    const road=(col,w)=>{c.beginPath();pts.forEach((p,k)=>k?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.strokeStyle=col;c.lineWidth=w;c.lineCap='round';c.lineJoin='round';c.stroke()};
+    const f=s.f,N=(per,i)=>Math.min(220,Math.round(len/per*i*sc)+2);
+    if(f.ice){road('rgba(120,214,255,.55)',11*sc);for(let i=0;i<N(26,1);i++){const p=at(rnd(s.id,i)),a=Math.max(0,Math.sin(t*3+i*1.7));if(a<.3)continue;
+      c.strokeStyle=`rgba(255,255,255,${a})`;c.lineWidth=1.2;const r=2.5*sc*a;c.beginPath();c.moveTo(p.x-r,p.y);c.lineTo(p.x+r,p.y);c.moveTo(p.x,p.y-r);c.lineTo(p.x,p.y+r);c.stroke()}}
+    if(f.snow)road(`rgba(255,255,255,${.35+.4*f.snow})`,7*sc);
+    if(f.heat){c.strokeStyle='rgba(240,120,30,.55)';c.lineWidth=1.4;for(let i=0;i<N(30,1);i++){const p=at(rnd(s.id,i+500)),pr=(t*.35+rnd(s.id,i+900))%1,y=p.y-pr*H,x=p.x+(rnd(s.id,i+700)*2-1)*W;
+      c.globalAlpha=Math.sin(pr*Math.PI);c.beginPath();for(let k=0;k<=8;k++){const yy=y-k*1.6*sc;const xx=x+Math.sin(k*.9+t*4+i)*2*sc;k?c.lineTo(xx,yy):c.moveTo(xx,yy)}c.stroke()}c.globalAlpha=1}
+    if(f.fog){for(let i=0;i<N(22,f.fog);i++){const u=(rnd(s.id,i+40)+t*.01*(rnd(s.id,i+41)-.5))%1,p=at((u+1)%1),r=(14+rnd(s.id,i+42)*16)*sc,x=p.x+Math.sin(t*.3+i)*W,y=p.y-6*sc;
+      const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'rgba(205,212,220,.75)');g.addColorStop(1,'rgba(215,220,226,0)');c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)}}
+    if(f.rain||f.sleet){const amt=f.rain||f.sleet*.7,sp=1.6,ln=(6+6*amt)*sc,sx=f.vx*(.25+f.ws);c.strokeStyle=f.sleet?'rgba(70,150,200,.8)':'rgba(40,110,215,.75)';c.lineWidth=1.25;c.beginPath();
+      for(let i=0;i<N(5,amt);i++){const p=at(rnd(s.id,i)),pr=(t*sp+rnd(s.id,i+300))%1,x=p.x+(rnd(s.id,i+600)*2-1)*W+sx*pr*H,y=p.y-H+pr*H;c.moveTo(x,y);c.lineTo(x+sx*ln,y+ln)}c.stroke();
+      if(f.sleet){c.fillStyle='rgba(225,245,255,.95)';c.strokeStyle='rgba(60,110,150,.6)';c.lineWidth=.8;for(let i=0;i<N(9,f.sleet);i++){const p=at(rnd(s.id,i+1200)),pr=(t*1.1+rnd(s.id,i+1300))%1,x=p.x+(rnd(s.id,i+1400)*2-1)*W,y=p.y-H+pr*H;
+        c.beginPath();c.arc(x,y,1.5*sc,0,7);c.fill();c.stroke()}}}
+    if(f.snow){c.fillStyle='#fff';c.strokeStyle='rgba(60,80,110,.55)';c.lineWidth=.8;const sx=f.vx*(.2+f.ws);
+      for(let i=0;i<N(5,f.snow);i++){const p=at(rnd(s.id,i+2000)),pr=(t*.28+rnd(s.id,i+2100))%1,x=p.x+(rnd(s.id,i+2200)*2-1)*W+Math.sin(t*1.6+i)*3*sc+sx*pr*H,y=p.y-H+pr*H;
+        c.beginPath();c.arc(x,y,(1.2+rnd(s.id,i+2300)*1.6)*sc,0,7);c.fill();c.stroke()}}
+    if(f.wind){c.lineWidth=1.3;for(let i=0;i<N(14,f.wind);i++){const p=at(rnd(s.id,i+3000)),pr=(t*.9*(.6+f.wind)+rnd(s.id,i+3100))%1,o=(pr-.5)*46*sc,
+      x=p.x+(rnd(s.id,i+3200)*2-1)*W+f.vx*o,y=p.y-rnd(s.id,i+3300)*H*.8+f.vy*o,l=16*sc,nx=-f.vy,ny=f.vx;c.strokeStyle=`rgba(70,80,95,${.75*Math.sin(pr*Math.PI)})`;
+      c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+f.vx*l*.5+nx*3,y+f.vy*l*.5+ny*3,x+f.vx*l,y+f.vy*l);c.stroke()}}
+    if(f.bolt&&!RM){const per=3.5+rnd(s.id,9)*3,ph=(t+rnd(s.id,8)*per)%per,n=Math.floor((t+rnd(s.id,8)*per)/per);
+      if(ph<.22){const p=at(rnd(s.id*31,n)),a=1-ph/.22,g=c.createRadialGradient(p.x,p.y-H*.6,0,p.x,p.y-H*.6,H*2);g.addColorStop(0,`rgba(255,255,230,${.55*a})`);g.addColorStop(1,'rgba(255,255,230,0)');
+        c.fillStyle=g;c.fillRect(p.x-H*2,p.y-H*2.6,H*4,H*4);c.beginPath();let x=p.x+(rnd(n,s.id)-.5)*W*2,y=p.y-H*1.7;c.moveTo(x,y);
+        for(let k=1;k<=6;k++){x+=(rnd(n+k,s.id)-.5)*9*sc;y+=(p.y-H*.1-(p.y-H*1.7))/6;c.lineTo(x,y)}
+        c.strokeStyle=`rgba(255,240,140,${a})`;c.lineWidth=2.2;c.shadowColor='#fff';c.shadowBlur=8;c.stroke();c.shadowBlur=0}}}
+  if(!RM&&!document.hidden)fxKick()}
+
+/* ---------- header controls ---------- */
+function renderUnits(){document.querySelectorAll('#units button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.u===units))}
+$('#units').addEventListener('click',e=>{const u=e.target.dataset.u;if(!u)return;units=u;store.set('rt.units',u);renderUnits();compute();renderItin();renderSCCtl()});
+$('#resetBtn').addEventListener('click',()=>{S=blank();R=[];save();renderItin();drawMap();status('Pick an origin and a destination to start.')});
+const openKey=()=>{$('#keyIn').value=tomKey;$('#keyDlg').showModal()};
+$('#keyBtn').addEventListener('click',openKey);
+$('#itin').addEventListener('click',e=>{if(e.target.dataset.key)openKey();const d=e.target.closest('button')?.dataset;if(!d)return;
+  if(d.usealt){const [i,k]=d.usealt.split(':').map(Number),r=R[i],o=ALT[r?.altKey]?.routes?.[k];if(!o)return;
+    S.legs[i].via={lat:o.via.lat,lon:o.via.lon,label:o.label,for:key(S.stops[i])+'>'+key(S.stops[i+1])};altShow=null;save();plan()}
+  if(d.unvia){delete S.legs[+d.unvia].via;save();plan()}
+  if(d.showalt){const [i,k]=d.showalt.split(':').map(Number),o=ALT[R[i]?.altKey]?.routes?.[k];if(!o||!map)return;altShow=d.showalt;drawMap();
+    map.fitBounds(o.coords.map(c=>[c[1],c[0]]).concat(R[i].coords.map(c=>[c[1],c[0]])),{padding:[40,40]});$('#mapwrap').scrollIntoView({behavior:'smooth',block:'nearest'})}
+  if(d.usetime){const [i,hh]=d.usetime.split(':').map(Number),L0=S.legs[i],r=R[i];
+    if(L0.mode==='depart')L0.dt=utcToInput(r.start+hh*3.6e6,S.stops[i].tz);else L0.buf=(+L0.buf||0)+hh*60;save();renderItin();changed()}});
+$('#keyDlg').addEventListener('close',()=>{if($('#keyDlg').returnValue==='save'){tomKey=$('#keyIn').value.trim();store.set('rt.tomtom',tomKey);C.tt={};plan()}});
+
+new ResizeObserver(()=>map&&map.invalidateSize()).observe($('#mapwrap'));
+renderUnits();renderItin();plan();
+}
+</script>
+</body>
+</html>
