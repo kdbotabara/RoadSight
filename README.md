@@ -4,6 +4,7 @@ A single-page road trip planner that runs entirely in your browser. Add an origi
 
 ## Features
 
+- **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
 - **Itinerary:** origin, stops and destination with search, reordering and time zones. Each leg either departs at a set time or continues on arrival after an optional stop.
 - **Weather along each leg:** hourly forecasts at about a dozen points, timed to when you'll pass them (up to about 16 days ahead).
 - **Road conditions by road:** each highway on the leg, with forecast hazards such as snow, ice, fog, wind, storms and heat. With a free TomTom key, reported closures, crashes and roadworks are added.
