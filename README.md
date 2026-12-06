@@ -34,6 +34,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
   - Suggested alternate routes.
   - County violent crime overlay (toggle).
   - Tesla Superchargers near the route (toggle).
+  - Stops & services (toggle): gas, food, lodging, truck stops, rest areas and service plazas within about a mile of the route, grouped by exit so one marker shows what each exit offers. Filter by type; zoomed out, only exits with at least two kinds of service, truck stops and rest areas are shown. Click a marker for names, when you'd reach it and directions.
 
 ## Using it
 
@@ -52,7 +53,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Past years' weather (trips more than 7 days out) | [NOAA NCEI Global Historical Climatology Network – Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) station records, 2016–2025, precomputed into `climate.bin.gz` (about 0.7 MB) by `tools/build_climate.sh` |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Work zones | State feeds listed in the [USDOT WZDx feed registry](https://data.transportation.gov/d/69qe-yiui) that need no key |
-| Towns and service areas for planned stops | [OpenStreetMap](https://www.openstreetmap.org/) via the [Overpass API](https://overpass-api.de/) |
+| Towns, service areas and the stops & services overlay | [OpenStreetMap](https://www.openstreetmap.org/) via the [Overpass API](https://overpass-api.de/) |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
 | Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
 | Crime overlay | [County Health Rankings](https://www.countyhealthrankings.org/) 2022 release: FBI Uniform Crime Reporting violent crime per 100,000 residents (2014 and 2016 average), embedded in the page |

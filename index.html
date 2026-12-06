@@ -58,7 +58,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .crctl button[aria-pressed=true] .tg{background:#c81414}.crctl button[aria-pressed=true] .tg::after{left:14px}
 .crkey{padding:0 12px 10px;display:grid;gap:3px}.crctl details{background:none;padding:0;margin:0}.crctl summary{font-weight:600;font-size:13px}.crkey p{margin:0}.crkey small{color:var(--mute);font-size:12px;line-height:1.35;margin-top:4px}
 .crr{display:flex;align-items:center;gap:8px}.crr i{width:22px;height:12px;border-radius:2px;border:1px solid #0002}.crr i.nd{background:repeating-linear-gradient(45deg,transparent 0 3px,#0002 3px 4px)}
-.scctl .tgb[aria-pressed=true] .tg{background:#e31937!important}.scr{display:flex;gap:6px;align-items:center}.scr select{font-size:14px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.scctl .tgb[aria-pressed=true] .tg{background:#e31937!important}.svcctl .tgb[aria-pressed=true] .tg{background:#1f8a4c!important}.svf{display:flex;align-items:center;gap:6px;cursor:pointer}.svf svg{flex:none}.svf .mute{margin-left:auto;font-size:12px}.svm{display:flex;gap:0;padding:2px;background:#fff;border:1px solid #0003;border-radius:13px;box-shadow:0 1px 4px #0004;width:max-content}.svm svg{margin-left:-2px}.svm svg:first-child{margin-left:0}.svm.tr{border:2px solid #5b3c88}.svp p{margin:4px 0;display:flex;gap:6px;align-items:flex-start}.svp p svg{flex:none;margin-top:1px}.scr{display:flex;gap:6px;align-items:center}.scr select{font-size:14px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .crr i.scd{width:12px;height:12px;border-radius:50%;background:#e31937;border:2px solid #fff;box-shadow:0 0 0 1px #0003}.crr i.scd.gy{background:#7a7f87}
 .scm{width:22px;height:28px;filter:drop-shadow(0 1px 2px #0007)}.scm svg{width:100%;height:100%;display:block}
 .scp p{margin:4px 0}.scp{font:13px/1.4 Overpass,system-ui,sans-serif;min-width:200px}
@@ -1059,7 +1059,7 @@ function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (cou
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
     L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).addTo(layer)});
   const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
-  drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev()}
+  drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();drawSvc()}
 const INC_ICON=c=>c===8?'closed':[7,9].includes(c)?'works':[5,11,2,4,10].includes(c)?'wx':c===6?'jam':'acc';
 const INC_SVG={closed:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#c0261b" stroke="#fff" stroke-width="2"/><rect x="6.5" y="10.5" width="13" height="5" rx="1" fill="#fff"/></svg>',
  works:'<svg viewBox="0 0 26 26"><path d="M13 2 25 23H1Z" fill="#f28c00" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 17h9M10.5 12.5h5" stroke="#fff" stroke-width="2"/></svg>',
@@ -1082,7 +1082,7 @@ const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('scri
 function crimeInit(){map.createPane('crime').style.zIndex=350;
   const C2=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl');L.DomEvent.disableClickPropagation(d);
     d.addEventListener('click',e=>{if(e.target.closest('button'))setCrime(!crimeOn)});d.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS')crKeyOpen=e.target.open},true);return d}});
-  crimeCtl=new C2().addTo(map);renderCrimeCtl();if(crimeOn)setCrime(true);scInit()}
+  crimeCtl=new C2().addTo(map);renderCrimeCtl();if(crimeOn)setCrime(true);scInit();svcInit()}
 function renderCrimeCtl(msg){if(!crimeCtl)return;const d=crimeCtl.getContainer();
   d.innerHTML=`<button aria-pressed="${crimeOn}"><span class="tg"></span>Crime overlay</button>`+(crimeOn||msg?`<div class="crkey">${msg?`<p>${esc(msg)}</p>`:`<details ${crKeyOpen?'open':''}><summary>Violent crime per 100,000 people, by county</summary><div class="crkey" style="padding:6px 0 0">
     ${CR_CLASS.map(([a,b,o])=>`<span class="crr"><i style="background:rgba(200,20,20,${o})"></i>${b>1e8?a+' or more':a+'–'+b}</span>`).join('')}
@@ -1222,6 +1222,69 @@ async function setSC(on){scOn=on;store.set('rt.sc',on);scErr='';
     catch(e){scErr='Could not load Supercharger sites. Check your connection and try again.';scOn=false;store.set('rt.sc',false)}
     scLoading=false}
   renderSCCtl();drawSC();R.forEach((r,i)=>r&&renderLeg(i))}
+/* ---------- stops & services overlay: gas, food, lodging, truck stops, rest areas and service plazas near the route ----------
+   From OpenStreetMap (Overpass API), loaded per leg when the overlay is on. Businesses are grouped by exit
+   (within ~2 km along the route) so one marker shows what an exit offers. */
+let svcOn=store.get('rt.svc',false),svcCats=store.get('rt.svcc',{gas:1,food:1,lodging:1,truck:1,rest:1}),svcCtl=null,svcLayer=null;C.svc={};
+const SVC_IC={gas:['#1f8a4c','<path d="M7 18V6.5A1.5 1.5 0 0 1 8.5 5h5A1.5 1.5 0 0 1 15 6.5V18M6 18h10M8.8 7.5h4.4v3.2H8.8zM15 9.5h1.3a1 1 0 0 1 1 1v4.3a1 1 0 0 0 2 0V9l-2-2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>','Gas'],
+ food:['#d9480f','<path d="M8 5v5.2a1.6 1.6 0 0 0 3.2 0V5M9.6 5v14M15.5 19V5c-1.8 0-2.6 2.6-2.6 5.2 0 1.6.9 2.4 2.6 2.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>','Food'],
+ lodging:['#2557a7','<path d="M5 17V7M5 14h14v3M5 12h14a0 0 0 0 0 0 0v2M8.2 11a1.6 1.6 0 1 0 0-.1M11 12V9.5h5.5A2.5 2.5 0 0 1 19 12" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>','Lodging'],
+ truck:['#5b3c88','<path d="M4 15.5V8h9.5v7.5M13.5 10.5h3l2.5 2.6v2.4h-5.5M4 15.5h1.2M10.5 15.5h4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.8" cy="16" r="1.6" fill="#fff"/><circle cx="16.5" cy="16" r="1.6" fill="#fff"/>','Truck stop'],
+ rest:['#0b7285','<path d="M12 4.5 7.5 11h2.2L6.5 15.5h11L14.3 11h2.2zM12 15.5v4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>','Rest area'],
+ plaza:['#0b7285','<path d="M6 18V9l6-4 6 4v9M9.5 18v-5h5v5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>','Service plaza']};
+const svcIcon=(k,sz=20)=>`<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" aria-hidden="true"><circle cx="12" cy="12" r="11.5" fill="${SVC_IC[k][0]}"/>${SVC_IC[k][1]}</svg>`;
+const SVC_FILTERS=[['gas','Gas'],['food','Food'],['lodging','Lodging'],['truck','Truck stops'],['rest','Rest areas & service plazas']];
+const TRUCKRX=/love'?s travel|pilot|flying j|\bta\b|travelcenters|petro stopping|travel (center|plaza)|truck ?stop|sapp bros|bosselman|boss shop|roady'?s|ambest|kenly 95|iowa 80|little america|bucky'?s|buc-ee'?s/i;
+function svcKind(t){const n=(t.name||'')+' '+(t.brand||'')+' '+(t.operator||'');
+  if(t.highway==='rest_area')return'rest';if(t.highway==='services')return'plaza';
+  if(t.amenity==='fuel')return /^(yes|designated)$/.test(t.hgv||'')||t['fuel:HGV_diesel']==='yes'||t['hgv:lanes']||TRUCKRX.test(n)?'truck':'gas';
+  if(/^(restaurant|fast_food|cafe)$/.test(t.amenity||''))return'food';if(/^(hotel|motel)$/.test(t.tourism||''))return'lodging';return null}
+const SVCP={};
+async function fetchSvc(r){const rk=r.rk,rt=C.route[rk];if(!rt||C.svc[rk]||SVCP[rk])return;
+  C.svc[rk]={loading:1};renderSvcCtl();
+  SVCP[rk]=(async()=>{const c=rt.coords,{cd}=cumOf(rt),gap=Math.max(1.5,cd[cd.length-1]/600),pts=[];let last=-1e9;
+    c.forEach((p,k)=>{if(cd[k]-last>=gap||k===c.length-1){pts.push(p[1].toFixed(4)+','+p[0].toFixed(4));last=cd[k]}});const L=pts.join(',');
+    const body=`[out:json][timeout:120];(nwr[amenity~"^(fuel|restaurant|fast_food|cafe)$"](around:1600,${L});nwr[tourism~"^(hotel|motel)$"](around:2500,${L});nwr[highway~"^(rest_area|services)$"](around:700,${L}););out center tags qt;`;
+    let j=null;for(const u of OVP){try{j=await getJSON(u,{method:'POST',body:'data='+encodeURIComponent(body),headers:{'Content-Type':'application/x-www-form-urlencoded'}},130000);if(j&&Array.isArray(j.elements))break;j=null}catch{}}
+    if(!j){C.svc[rk]={err:1};return}
+    const items=[];j.elements.forEach(e=>{const t=e.tags||{},k=svcKind(t),lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(!k||!isFinite(lat))return;
+      const m=nearOnRoute(rt,lat,lon);if(m.off>(k==='lodging'?2.6:k==='rest'||k==='plaza'?.8:1.7))return;
+      items.push({k,lat,lon,km:m.km,t:m.pos,off:m.off,name:t.name||t.brand||'',brand:t.brand||''})});
+    items.sort((a,b)=>a.km-b.km);
+    // rest areas and plazas stand alone (they're on the highway); everything else is grouped by exit
+    const solo=items.filter(x=>x.k==='rest'||x.k==='plaza'),rest=items.filter(x=>x.k!=='rest'&&x.k!=='plaza'),cl=[];
+    rest.forEach(x=>{const g=cl[cl.length-1];if(g&&x.km-g.km0<=2.2)g.items.push(x);else cl.push({km0:x.km,items:[x]})});
+    const fin=g=>{const it=g.items,n=it.length;return{lat:it.reduce((a,x)=>a+x.lat,0)/n,lon:it.reduce((a,x)=>a+x.lon,0)/n,km:it.reduce((a,x)=>a+x.km,0)/n,t:it.reduce((a,x)=>a+x.t,0)/n,off:Math.min(...it.map(x=>x.off)),items:it}};
+    C.svc[rk]={groups:[...cl.map(fin),...solo.filter((x,i)=>!solo.slice(0,i).some(y=>y.k===x.k&&Math.abs(y.km-x.km)<1)).map(x=>({lat:x.lat,lon:x.lon,km:x.km,t:x.t,off:x.off,items:[x],solo:x.k}))].sort((a,b)=>a.km-b.km)}})()
+    .catch(()=>{C.svc[rk]={err:1}}).finally(()=>{delete SVCP[rk];if(svcOn){drawSvc()}})}
+function svcInit(){svcLayer=L.layerGroup();const C4=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl svcctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
+    d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSvc(!svcOn)});
+    d.addEventListener('change',e=>{const k=e.target.dataset.svc;if(k){svcCats[k]=e.target.checked?1:0;store.set('rt.svcc',svcCats);drawSvc()}});return d}});
+  svcCtl=new C4().addTo(map);map.on('zoomend',()=>{if(svcOn)drawSvc()});renderSvcCtl();if(svcOn)setSvc(true)}
+function setSvc(on){svcOn=on;store.set('rt.svc',on);drawSvc()}
+function svcCounts(){const n={gas:0,food:0,lodging:0,truck:0,rest:0};R.forEach(r=>{const D=r&&r.rk&&C.svc[r.rk];(D?.groups||[]).forEach(g=>g.items.forEach(x=>n[x.k==='plaza'?'rest':x.k]++))});return n}
+function renderSvcCtl(){if(!svcCtl)return;const d=svcCtl.getContainer(),legs=R.filter(r=>r&&r.rk&&r.coords),st=legs.map(r=>C.svc[r.rk]);
+  const loading=st.some(x=>!x||x.loading),err=st.some(x=>x&&x.err),n=svcCounts();
+  d.innerHTML=`<button class="tgb" aria-pressed="${svcOn}"><span class="tg"></span>Stops &amp; services</button>`+(svcOn?`<div class="crkey">${loading?'<p><span class="spin" aria-hidden="true"></span>Finding places to stop…</p>':''}${err?'<p class="err">Some legs’ places couldn’t be loaded (the OpenStreetMap server may be busy). Turn the overlay off and on to try again.</p>':''}
+    ${SVC_FILTERS.map(([k,t])=>`<label class="svf"><input type="checkbox" data-svc="${k}" ${svcCats[k]?'checked':''}>${svcIcon(k==='rest'?'rest':k,18)}${t}<span class="mute">${n[k]||''}</span></label>`).join('')}
+    <small>${map&&map.getZoom()<9?'Zoomed out: showing exits with at least two kinds of service, truck stops and rest areas. Zoom in to see every exit. ':''}From OpenStreetMap, within about a mile of the route. Hours and amenities can be out of date.</small></div>`:'')}
+function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){map.removeLayer(svcLayer);renderSvcCtl();return}
+  const zoomOut=map.getZoom()<9,seen=new Set();
+  R.forEach((r,i)=>{if(!r||!r.rk||!r.coords)return;const D=C.svc[r.rk];if(!D){fetchSvc(r);return}if(!D.groups)return;const tz=S.stops[i].tz;
+    D.groups.forEach(g=>{const its=g.items.filter(x=>svcCats[x.k==='plaza'?'rest':x.k]);if(!its.length)return;
+      const kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>Object.keys(SVC_IC).indexOf(a)-Object.keys(SVC_IC).indexOf(b));
+      const big=kinds.includes('truck')||g.solo||kinds.filter(k=>k!=='truck').length>=2;if(zoomOut&&!big)return;
+      const key=g.lat.toFixed(3)+','+g.lon.toFixed(3);if(seen.has(key))return;seen.add(key);
+      const by=k=>{const L=its.filter(x=>x.k===k),names=[...new Set(L.map(x=>x.name).filter(Boolean))];return{n:L.length,names}};
+      const when=g.km<1.5?'near the start':g.km>r.dist/1000-1.5?'near the end':`about ${fT(r.start+g.t*1000,tz)}, ${U.dist(g.km*1000)} into leg ${i+1}`;
+      const gq=`https://www.google.com/maps/dir/?api=1&destination=${g.lat.toFixed(5)},${g.lon.toFixed(5)}&travel_mode=driving`;
+      const sum=kinds.map(k=>{const b=by(k);return`${SVC_IC[k][2]}${b.n>1?' ('+b.n+')':''}`}).join(' · ');
+      const pop=`<div class="svp"><b>${g.solo?esc(its[0].name||SVC_IC[g.solo][2]):'Exit area'}</b><p class="mute">Leg ${i+1}: ${when}${g.off>.4?' · '+U.dist(g.off*1000)+' off the route':''}</p>`+
+        kinds.map(k=>{const b=by(k);return`<p>${svcIcon(k,16)}<span><b>${SVC_IC[k][2]}${b.n>1?' ('+b.n+')':''}</b>${b.names.length?': '+esc(b.names.slice(0,5).join(', '))+(b.names.length>5?` and ${b.names.length-5} more`:''):''}</span></p>`}).join('')+
+        `<a href="${gq}" target="_blank" rel="noopener">Directions</a></div>`;
+      L.marker([g.lat,g.lon],{icon:L.divIcon({className:'',html:`<div class="svm${kinds.includes('truck')?' tr':''}">${kinds.slice(0,4).map(k=>svcIcon(k,18)).join('')}</div>`,iconSize:[kinds.slice(0,4).length*16+8,24],iconAnchor:[(kinds.slice(0,4).length*16+8)/2,12]}),zIndexOffset:-200})
+        .bindTooltip(sum).bindPopup(pop).addTo(svcLayer)})});
+  svcLayer.addTo(map);renderSvcCtl()}
 function routeCum(rk){return cumOf(C.route[rk])}
 function cumOf(rt){if(rt._cum)return rt._cum;const c=rt.coords,cd=[0],ct=[0];
   for(let k=1;k<c.length;k++){cd.push(cd[k-1]+hav(c[k-1][1],c[k-1][0],c[k][1],c[k][0]));ct.push(ct[k-1]+(rt.segs?rt.segs[k-1]:0))}
