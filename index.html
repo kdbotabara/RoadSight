@@ -172,6 +172,7 @@ dialog::backdrop{background:#0008}
 .pqbad{border-left:6px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--paper));border-radius:8px;padding:6px 12px}.pqbad li{margin:6px 0}
 .pqsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 10px}.pqsum div{background:var(--chip);border-radius:8px;padding:8px}.pqsum span{display:block;font-size:12px;color:var(--mute)}.pqsum b{font-size:15px}
 .pqnotes li{margin:4px 0}.pqdays{padding-left:0;list-style:none}.pqdays li{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}.pqdh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.pqh{margin:14px 0 6px;font-size:16px}.pqtw{overflow-x:auto}.pqtab{border-collapse:collapse;width:100%;font-size:14px}.pqtab th,.pqtab td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}.pqtab th{font-size:12px;color:var(--mute);font-weight:600}.pqtab tr.on td{background:color-mix(in srgb,var(--sign) 14%,var(--paper))}.pqt.pqon{background:var(--sign);color:var(--signink);font-weight:700}
 .pqt{font-size:12px;background:var(--chip);border-radius:4px;padding:1px 6px}.pqhz{color:var(--warn);font-weight:600;margin-top:4px}.pqwarn{border-left:6px solid var(--sign);padding:6px 10px;background:color-mix(in srgb,var(--sign) 12%,var(--paper));border-radius:6px}
 .plansum{border:1px solid var(--line);border-left:6px solid var(--sign);border-radius:10px;padding:8px 12px;margin:0 0 12px;background:var(--paper)}.plansum summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;min-height:32px}
 .plansum ul{margin:6px 0;padding-left:20px}.pqatt{list-style:none;padding-left:0!important}.pqatt li{margin:6px 0}
@@ -285,7 +286,7 @@ const fDT=(ms,tz)=>fmt(ms,tz,{weekday:'short',month:'short',day:'numeric',hour:'
 const fT=(ms,tz)=>fmt(ms,tz,{hour:'numeric',minute:'2-digit'});
 const fD=(ms,tz)=>fmt(ms,tz,{weekday:'short',month:'short',day:'numeric'});
 const localHour=(ms,tz)=>{const o=tz?tzOffset(ms,tz):-new Date(ms).getTimezoneOffset()*60000;const d=new Date(ms+o);return{h:d.getUTCHours()+d.getUTCMinutes()/60,dow:d.getUTCDay(),y:d.getUTCFullYear(),m:d.getUTCMonth(),d:d.getUTCDate()}};
-const dur=s=>{const h=Math.floor(s/3600),m=Math.round(s%3600/60);return h?`${h} h ${m} min`:`${m} min`};
+const dur=s=>{const t=Math.round(s/60),h=Math.floor(t/60),m=t%60;return h?`${h} h ${m} min`:`${m} min`};
 
 /* ---------- units ---------- */
 let units=store.get('rt.units',(navigator.language||'en-US')==='en-US'?'imperial':'metric');
@@ -1308,18 +1309,29 @@ function calmPos(rt,p,lo,hi){if(!CNTY)return p;const cands=[];for(let x=lo;x<=hi
 /* weather, alerts, darkness and crime along a schedule */
 function evalPts(rt){if(rt._ev)return rt._ev;const {ct}=cumOf(rt),T=ct[ct.length-1],n=Math.max(4,Math.ceil(T/2700)),out=[];
   for(let j=0;j<=n;j++){const pos=T*j/n,c=coordAt(rt,pos);out.push({pos,lat:c.lat,lon:c.lon,k:c.lat.toFixed(2)+','+c.lon.toFixed(2),km:cumOf(rt).cd[c.k]*1000})}return rt._ev=out}
-function evalSched(sc,q){const pts=evalPts(sc.rt).map(p=>({...p,eta:sc.etaAt(p.pos)}));let wx=0,dark=0,crime=0,hist=0,miss=0;const hz=[];
+function evalSched(sc,q){const pts=evalPts(sc.rt).map(p=>({...p,eta:sc.etaAt(p.pos)}));let wx=0,dark=0,crime=0,hist=0,miss=0,bad=0;const hz=[],al=new Set();
   pts.forEach(p=>{p.w=wxFor(p);let h=[];if(p.w&&!p.w.out)h=hazards(p.w,p);else if(p.w?.out){const c=climAt(p);if(c){h=climHazards(c);hist++}else miss++}else miss++;
     (SEV||[]).forEach(a=>{if(!sevExact(a))return;const on=Date.parse(a.p.onset||a.p.effective),end=Date.parse(a.p.ends||a.p.expires);if((isFinite(end)&&p.eta>end)||(isFinite(on)&&p.eta<on))return;
       if(sevShapes(a).some(s=>pip(p.lon,p.lat,s.g,s.bb)))h.push({t:a.p.event,s:3,alert:1})});
-    h=h.filter(x=>x.t!=='Driving after dark');const m=Math.max(0,...h.map(x=>x.s));wx+=m>=3?4:m>=2?1.5:m>=1?.2:0;
+    h=h.filter(x=>x.t!=='Driving after dark');h.forEach(x=>{if(x.alert)al.add(x.t)});const m=Math.max(0,...h.map(x=>x.s));if(m>=2)bad++;wx+=m>=3?4:m>=2?1.5:m>=1?.2:0;
     if(isDark(p.lat,p.lon,p.eta))dark++;const cr=q.avoidCrime||q.pref==='safest'?crimeAt(p.lon,p.lat):null;if(cr&&cr.rate>=HIGH_CRIME)crime++;
     h.filter(x=>x.s>=2).forEach(x=>hz.push({t:x.t,s:x.s,p,hist:!!x.hist}))});
   const step=sc.T/3600/(pts.length-1);
-  return{pts,wx,dark:dark*step,crime:crime*step,hist:hist/pts.length,miss:miss/pts.length,hz,
+  return{pts,wx,dark:dark*step,crime:crime*step,hazH:bad*step,alerts:al.size,crimeOn:!!(q.avoidCrime||q.pref==='safest')&&!!CNTY,hist:hist/pts.length,miss:miss/pts.length,hz,
     score:wx+(q.avoidDark?2:.3)*dark*step+(q.avoidCrime?1.5:.4)*crime*step+sc.T/3600*.15}}
 const dayOf=(sc,eta)=>Math.max(0,sc.days.findIndex(d=>eta<=d.end+60e3));
 
+/* the public router often returns a single route for long trips, so also try going around
+   either side of the straight line, and keep the routes that are really different */
+function overlapOf(a,b){const st=Math.max(1,Math.floor(b.coords.length/800)),bp=[];for(let k=0;k<b.coords.length;k+=st)bp.push(b.coords[k]);
+  let n=0;const m=40;for(let j=0;j<=m;j++){const c=a.coords[Math.round(j*(a.coords.length-1)/m)];if(bp.some(x=>Math.abs(x[1]-c[1])<.03&&Math.abs(x[0]-c[0])<.04&&hav(c[1],c[0],x[1],x[0])<3))n++}return n/(m+1)}
+async function moreRoutes(q,rts){const D=hav(q.o.lat,q.o.lon,q.d.lat,q.d.lon);if(D<20||!rts.length)return rts;
+  const cs=Math.cos((q.o.lat+q.d.lat)/2*Math.PI/180),vx=(q.d.lon-q.o.lon)*cs,vy=q.d.lat-q.o.lat,L=Math.hypot(vx,vy)||1,nx=-vy/L,ny=vx/L;
+  const vias=[[.5,.12],[.5,-.12],[.5,.25],[.5,-.25],[.33,.18],[.67,-.18]].map(([t,f])=>{const off=f*D/111;return{lat:q.o.lat+(q.d.lat-q.o.lat)*t+ny*off,lon:q.o.lon+(q.d.lon-q.o.lon)*t+nx*off/cs}});
+  const fast=Math.min(...rts.map(r=>r.dur)),out=[...rts];
+  const got=await pool(vias,2,async v=>{try{return(await osrm([q.o,v,q.d])).routes[0]}catch{return null}});
+  got.filter(Boolean).sort((a,b)=>a.dur-b.dur).forEach(rt=>{if(out.length>=5||rt.dur>fast*1.35)return;if(out.some(o=>overlapOf(rt,o)>.8||overlapOf(o,rt)>.8))return;out.push(rt)});
+  return out}
 async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   // fill in blanks
   if(!q.o||!q.d)return{probs:['Choose both an origin and a destination.']};
@@ -1339,7 +1351,13 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   if(probs.length)return{probs,filled};
   say('Finding routes…');
   let rts;try{rts=(await osrm([q.o,q.d],true)).routes}catch(e){return{probs:['No drivable route was found between these places.'],filled}}
+  if(rts.length<3){say('Looking for other routes to compare…');rts=await moreRoutes(q,rts)}
   rts.forEach((rt,i)=>{rt.alt=i;rt.label=routeLabel(rt)});
+  rts.forEach((rt,i)=>{if(rts.slice(0,i).some(o=>o.label===rt.label)){const m={};(rt.steps||[]).forEach(x=>{const l=roadLabel(x);if(x.ref)m[l]=(m[l]||0)+x.dist});
+    const own=Object.entries(m).sort((a,b)=>b[1]-a[1]).map(x=>x[0]).find(l=>!rts.slice(0,i).some(o=>o.label.includes(l)));if(own)rt.label=`${rt.label} and ${own}`;else rt.dupe=true}});
+  await pool(rts.filter(rt=>rt.dupe),3,async rt=>{const b=rts[0].coords,st=Math.max(1,Math.floor(b.length/600));let far=null,fd=-1;
+    for(let j=1;j<40;j++){const c=rt.coords[Math.round(j*(rt.coords.length-1)/40)];let d=1e9;for(let k=0;k<b.length;k+=st)d=Math.min(d,Math.abs(b[k][1]-c[1])+Math.abs(b[k][0]-c[0]));if(d>fd){fd=d;far=c}}
+    const town=far?await placeName(far[1],far[0]):'';rt.label=town?`${rt.label} through ${short(town).split(',')[0]}`:`${rt.label} (another way)`});
   say('Checking time zones and daylight…');await tzAlong(rts);
   if(q.ev){say('Loading Supercharger locations…');try{await loadSC()}catch{return{probs:['Supercharger locations could not be loaded, so charging stops can’t be planned. Try again later.'],filled}}}
   if(q.avoidCrime||q.pref==='safest'){say('Loading county crime data…');try{await getCounties()}catch{notes.push('County crime data could not be loaded, so crime was not considered.')}}
@@ -1444,9 +1462,20 @@ function planResultHTML(res){const back='<button class="btn" type="button" data-
       ${hz.length?`<div class="pqhz">${hz.slice(0,4).map(t=>esc(t)).join(' · ')}</div>`:''}</li>`}).join('')+'</ol>';
   if(ev.hz.length){const legsHint=ev.hist>.5?'These come from past years’ weather.':'After you use this plan, each affected leg suggests other routes and departure times.';
     h+=`<p class="pqwarn">Some stretches have hazards. ${legsHint}</p>`}
-  if(res.alts.length)h+=`<p class="mute">Other routes considered: ${res.alts.map(a=>`${esc(a.rt.label)} (${dur(a.T)}, ${U.dist(a.rt.dist)})`).join('; ')}.</p>`;
+  h+=routeTable(res);
   h+=`<p class="mute">Stop times include ${BUFM.break} minutes for breaks${q.ev?` and ${BUFM.charge} for charging`:''}. You can change any stop or time after you use the plan.</p>
    <div class="links" style="justify-content:flex-end">${back}<button class="btn pri" type="button" data-pq="use">Use this plan</button></div>`;
+  return h}
+/* every route the planner compared, with what each priority would pick */
+function routeTable(res){const all=[res.sc,...res.alts].sort((a,b)=>a.rt.dur-b.rt.dur),q=res.q;
+  if(all.length<2)return `<p class="mute">Only one sensible route was found between these places, so fastest, shortest and safest give the same plan.</p>`;
+  const best=f=>all.reduce((b,x)=>f(x)<f(b)?x:b),F=best(x=>x.rt.dur),Sh=best(x=>x.rt.dist),Sf=best(x=>x.ev.score),crime=all.some(x=>x.ev.crimeOn);
+  const tag=x=>[x===F&&'Fastest',x===Sh&&'Shortest',x===Sf&&'Safest'].filter(Boolean),same=F===Sh&&Sh===Sf,pick={fastest:F,shortest:Sh,safest:Sf}[q.pref];
+  let h=`<h3 class="pqh">Routes compared</h3><div class="pqtw"><table class="pqtab"><thead><tr><th>Route</th><th>Driving</th><th>Distance</th><th>Bad weather</th><th>After dark</th>${crime?'<th>High-crime counties</th>':''}</tr></thead><tbody>`+
+    all.map(x=>`<tr class="${x===res.sc?'on':''}"><td><b>${esc(x.rt.label)}</b>${x===res.sc?' <span class="pqt pqon">Chosen</span>':''}${tag(x).map(t=>` <span class="pqt">${t}</span>`).join('')}</td><td>${dur(x.T)}</td><td>${U.dist(x.rt.dist)}</td>
+      <td>${x.ev.hazH>0?'about '+dur(x.ev.hazH*3600):'none found'}${x.ev.alerts?` · ${x.ev.alerts} alert${x.ev.alerts>1?'s':''}`:''}</td><td>${x.ev.dark>0?'about '+dur(x.ev.dark*3600):'none'}</td>${crime?`<td>${x.ev.crimeOn?(x.ev.crime>0?'about '+dur(x.ev.crime*3600):'none'):'—'}</td>`:''}</tr>`).join('')+'</tbody></table></div>';
+  const why={fastest:'it has the shortest driving time',shortest:'it covers the fewest miles',safest:'it has the least time in bad weather, severe alerts, darkness'+(crime?' and high-crime counties':'')+', allowing for driving time'}[q.pref]||'';
+  h+=`<p class="mute">${same?`The same route is the fastest, shortest and safest of the ${all.length} checked, so all three priorities give this plan.`:`You chose <b>${esc(q.pref)}</b>, so this plan uses the route where ${esc(why)}.${res.sc!==pick?` It differs from the plain ${esc(q.pref)} pick because of what you asked to avoid (see notes above).`:''}`}${q.pref==='safest'||q.avoidWx?(res.sc.ev.hist>.5?' Weather here is from past years.':' Weather is from the forecast for when you’d drive each route.'):''}</p>`;
   return h}
 function usePlan(){const res=PL.res;if(!res?.sc)return;store.set('rt.prev',S);const t=planToTrip(res);S={stops:t.stops,legs:t.legs,plan:t.plan};R=[];fitSig='';save();$('#planDlg').close();renderItin();plan();
   $('#sharedBar').innerHTML='<span>Your planned trip is loaded. Your previous trip was saved.</span><button class="btn" id="restorePrev">Restore previous trip</button>';$('#sharedBar').hidden=false}
