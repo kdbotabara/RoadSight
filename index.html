@@ -116,7 +116,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .cell.clim{border-top-style:dashed;background:repeating-linear-gradient(135deg,var(--chip) 0 10px,color-mix(in srgb,var(--chip) 80%,var(--line)) 10px 11px)}
 .htag{display:inline-block;font-size:12px;font-weight:800;padding:0 6px;border-radius:4px;background:var(--ink);color:var(--bg);margin-top:2px}
 .hist{border:2px dashed var(--info);border-radius:10px;padding:10px 12px;margin:10px 0;background:color-mix(in srgb,var(--info) 8%,var(--paper))}.hist p{margin:4px 0 0;font-size:15px}
-.histnote{font-size:14px;color:var(--info);font-weight:600}.chip.hchip{border-style:dashed;border-color:var(--info);color:var(--info)}#fxkey .fxh2{width:100%;color:var(--mute)}
+.cell .olw{font-weight:700;margin:6px 0 2px}.histnote{font-size:14px;color:var(--info);font-weight:600}.chip.hchip{border-style:dashed;border-color:var(--info);color:var(--info)}#fxkey .fxh2{width:100%;color:var(--mute)}
 .cell.s1{border-top-color:var(--info)}.cell.s2{border-top-color:var(--sign)}.cell.s3{border-top-color:var(--bad)}.cell.na{border-top-color:var(--line)}
 .cell .t{font-weight:800;font-size:14px;white-space:nowrap}
 .cell .p{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -214,7 +214,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <div class="foldbar" id="foldbar"></div>
     <div id="itin"></div>
     <div id="tripsum"></div>
-    <p class="mute" style="margin-top:18px">Routes: OpenStreetMap / OSRM (drive times assume normal traffic). Weather: Open-Meteo hourly forecasts, about 16 days ahead. Alerts: US National Weather Service (US only, active alerts). Live traffic incidents and closures: TomTom, with your own free key. Always check official road reports before you set off.</p>
+    <p class="mute" style="margin-top:18px">Routes: OpenStreetMap / OSRM (drive times assume normal traffic). Forecasts (next 7 days) and alerts: NOAA National Weather Service. Outlooks (days 8–14): NOAA Climate Prediction Center. Past years: NOAA NCEI station records (GHCN-Daily). US only. Live traffic incidents and closures: TomTom, with your own free key. Always check official road reports before you set off.</p>
   </section>
   <section id="mapwrap" aria-label="Route map"><div id="map"></div><div id="mapnote">Add an origin and a destination to see the route.</div></section>
 </main>
@@ -269,9 +269,7 @@ const uid=()=>Math.random().toString(36).slice(2,9);
 async function getJSON(url,opt={},ms=25000){const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms);
   if(opt.signal)opt.signal.addEventListener('abort',()=>ac.abort());
   try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok){let why='';try{const j=await r.json();why=j.reason||j.message||''}catch{}const e=new Error(why||'HTTP '+r.status);e.status=r.status;throw e}return await r.json()}finally{clearTimeout(t)}}
-/* Open-Meteo: wait out a per-minute limit once; report daily/hourly limits plainly */
-async function omJSON(url,ms){try{return await getJSON(url,{},ms)}catch(e){if(e.status===429&&/minut/i.test(e.message)){status('Weather service is busy; trying again in a minute…',true);await sleep(61000);return await getJSON(url,{},ms)}throw e}}
-const wxErrText=e=>e.status===429||/limit/i.test(e.message)?'the free weather service’s usage limit was reached ('+e.message.replace(/\.$/,'')+')':'the weather service could not be reached ('+e.message+')';
+const wxErrText=e=>'the National Weather Service forecast could not be loaded ('+(e.status?'HTTP '+e.status+(e.message&&!/^HTTP/.test(e.message)?', '+e.message:''):e.message)+')';
 let WXERR=null,CLIMERR=null;
 async function pool(items,n,fn){const out=new Array(items.length);let i=0;
   await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;try{out[k]=await fn(items[k],k)}catch(e){out[k]=null}}}));return out}
@@ -411,8 +409,7 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
   try{
     status('Finding time zones…',true);
     const need=st.filter(s=>s.lat!=null&&!s.tz);
-    if(need.length){const j=await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${need.map(s=>s.lat).join(',')}&longitude=${need.map(s=>s.lon).join(',')}&timezone=auto&forecast_days=1&current=temperature_2m`);
-      const arr=Array.isArray(j)?j:[j];need.forEach((s,k)=>{s.tz=arr[k]?.timezone||null;C.tz[key(s)]=s.tz});save()}
+    if(need.length){await pool(need,3,async s=>{const g=await nwsPoint(s.lat,s.lon);s.tz=g?.tz||guessTz(s.lon);C.tz[key(s)]=s.tz});save()}
     if(seq!==planSeq)return;
     status('Routing…',true);
     await pool(S.legs.map((_,i)=>i),3,async i=>{const a=st[i],b=st[i+1];if(a.lat==null||b.lat==null)return;const v=legVia(i),k=routeKey(a,b,v);if(C.route[k])return;
@@ -421,7 +418,7 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     compute();renderItin();drawMap();
     status('Getting forecasts…',true);
     WXERR=await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]));
-    if(seq!==planSeq)return;compute();if(climNeeded().length){status('Looking up past years’ weather for dates beyond the forecast…',true);await fetchClim()}
+    if(seq!==planSeq)return;compute();if(climNeeded().length){status('Loading the NOAA outlook and past years’ weather for dates beyond the 7-day forecast…',true);await fetchClim()}
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
     status('Checking weather alerts and places…',true);
@@ -433,14 +430,128 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     status(WXERR||CLIMERR?'Some weather could not be loaded: '+(WXERR||CLIMERR)+'. Legs without weather are marked; try again later.':'Updated '+fmt(Date.now(),null,{hour:'numeric',minute:'2-digit'})+'. Forecasts change; check again close to departure.');
   }catch(e){status('Something went wrong: '+e.message+'. Check your connection and try again.');}}
 
-const HOURLY='temperature_2m,precipitation_probability,precipitation,snowfall,weather_code,visibility,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day';
-const FC_DAYS=16,fcEnd=()=>Date.now()+(FC_DAYS-.5)*864e5,WX_TTL=36e5;C.wxT={};
+/* ---------- forecast, days 1-7: US National Weather Service (api.weather.gov), raw gridpoint data ----------
+   Each route point is looked up once (/points: forecast office grid square and time zone; kept in
+   localStorage), then that grid square's raw forecast (/gridpoints) is expanded into hourly values in
+   the shape the hazard logic reads: temperature, chance of precipitation, rain and snow per hour, ice
+   accumulation, visibility, wind and gusts, and a weather type. Grid forecasts are cached for an hour.
+   NWS asks API users to identify themselves with a User-Agent header. A web page can't set that header
+   (browsers send their own, which NWS accepts), so RoadSight relies on the browser's. */
+const NWS='https://api.weather.gov',FC_DAYS=7,fcEnd=()=>Date.now()+FC_DAYS*864e5,WX_TTL=36e5;C.wxT={};
 const wxFresh=k=>C.wx[k]&&Date.now()-(C.wxT[k]||0)<WX_TTL;
-async function fetchWx(samples){const pts=[];samples.forEach(p=>{if(p.eta<=fcEnd()&&!wxFresh(p.k)&&!pts.some(q=>q.k===p.k))pts.push(p)});
-  let err=null;for(let o=0;o<pts.length;o+=40){const ch=pts.slice(o,o+40);
-    try{const j=await omJSON(`https://api.open-meteo.com/v1/forecast?latitude=${ch.map(p=>p.lat.toFixed(3)).join(',')}&longitude=${ch.map(p=>p.lon.toFixed(3)).join(',')}&hourly=${HOURLY}&timezone=auto&timeformat=unixtime&forecast_days=${FC_DAYS}&past_days=1`);
-      const arr=Array.isArray(j)?j:[j];ch.forEach((p,k)=>{if(arr[k]?.hourly){C.wx[p.k]=arr[k];C.wxT[p.k]=Date.now()}})}catch(e){err=e}}
+async function nwsGet(url,tries=3){for(let a=0;;a++){try{return await getJSON(url,{headers:{Accept:'application/geo+json'}},25000)}
+  catch(e){if(a+1>=tries||e.status===404||e.status===400)throw e;await sleep(900*(a+1)*(a+1))}}}
+C.grid=store.get('rt.grid',{});let gridSaveT=0;const GRIDP={};
+const saveGrid=()=>{clearTimeout(gridSaveT);gridSaveT=setTimeout(()=>{const ks=Object.keys(C.grid);if(ks.length>4000)ks.slice(0,ks.length-4000).forEach(k=>delete C.grid[k]);store.set('rt.grid',C.grid)},400)};
+/* grid square and time zone for a spot: {g:'ICT/62,33',tz}, 0 outside NWS coverage, null if NWS didn't answer */
+async function nwsPoint(lat,lon){const k=(+lat).toFixed(2)+','+(+lon).toFixed(2);if(k in C.grid)return C.grid[k];if(GRIDP[k])return GRIDP[k];
+  return GRIDP[k]=(async()=>{try{const j=await nwsGet(`${NWS}/points/${(+lat).toFixed(4)},${(+lon).toFixed(4)}`);const q=j.properties||{};
+      C.grid[k]=q.gridId?{g:`${q.gridId}/${q.gridX},${q.gridY}`,tz:q.timeZone||null}:0;
+      if(!(k in C.pt))C.pt[k]={cwa:q.cwa||'',county:(q.county||'').split('/').pop(),city:q.relativeLocation?.properties?.city||'',state:q.relativeLocation?.properties?.state||''}}
+    catch(e){if(e.status===404||e.status===400)C.grid[k]=0;else return null}finally{delete GRIDP[k]}
+    saveGrid();return C.grid[k]})()}
+const isoH=d=>{const m=/P(?:(\d+)D)?(?:T(?:(\d+)H)?)?/.exec(d||'');return m?(+(m[1]||0))*24+(+(m[2]||0)):1};
+function gpLayer(P,name){const L=P[name],out=new Map();if(!L?.values)return out;const f=/degF/.test(L.uom||'')?v=>(v-32)*5/9:v=>v;
+  L.values.forEach(v=>{const [s,d]=v.validTime.split('/'),t0=Math.floor(Date.parse(s)/36e5),n=Math.max(1,isoH(d));
+    for(let i=0;i<n;i++)out.set(t0+i,{v:v.value==null?null:typeof v.value==='number'?f(v.value):v.value,n})});return out}
+/* NWS weather types to the weather codes the hazard rules use; "chance"-level types are kept separately */
+const WXRANK=['freezing_rain','freezing_drizzle','thunderstorms','snow','snow_showers','sleet','blowing_snow','rain','rain_showers','drizzle','freezing_fog','ice_fog','fog'];
+const WXCODE={freezing_rain:[66,66,67],freezing_drizzle:[56,56,57],thunderstorms:[95,95,96],snow:[71,73,75],snow_showers:[85,85,86],sleet:[77,77,77],blowing_snow:[71,71,73],rain:[61,63,65],rain_showers:[80,81,82],drizzle:[51,53,55],freezing_fog:[48,48,48],ice_fog:[48,48,48],fog:[45,45,45]};
+const SURE=/^(likely|definite|numerous|widespread|occasional|frequent|periods)$/,FOGSURE=/^(patchy|areas|widespread|likely|definite)$/;
+function nwsCode(list,snowH,prH,iceH,sky){const sure=[],maybe=[];
+  (Array.isArray(list)?list:[]).forEach(x=>{if(!x||!WXCODE[x.weather])return;(/fog/.test(x.weather)?FOGSURE:SURE).test(x.coverage||'')?sure.push(x):maybe.push(x)});
+  const x=sure.sort((p,q)=>WXRANK.indexOf(p.weather)-WXRANK.indexOf(q.weather))[0];let code=null;
+  if(iceH>=.1)code=66;else if(x){code=WXCODE[x.weather][x.intensity==='heavy'?2:x.intensity==='moderate'?1:0];if(x.weather==='thunderstorms'&&(x.attributes||[]).some(a=>/hail/.test(a)))code=96}
+  if(code==null||code<50){if(snowH>=.1)code=snowH>=1.5?75:71;else if(prH>=.3)code=prH>=4?65:prH>=1.5?63:61}
+  if(code==null)code=sky==null?1:sky<15?0:sky<40?1:sky<75?2:3;
+  return{code,poss:[...new Set(maybe.map(y=>y.weather))]}}
+function gridHourly(P,lat,lon){const L={};['temperature','probabilityOfPrecipitation','quantitativePrecipitation','snowfallAmount','iceAccumulation','visibility','windSpeed','windGust','windDirection','skyCover','weather'].forEach(n=>L[n]=gpLayer(P,n));
+  const ks=[...L.temperature.keys()];const H={time:[],temperature_2m:[],precipitation_probability:[],precipitation:[],snowfall:[],ice:[],weather_code:[],visibility:[],wind_speed_10m:[],wind_gusts_10m:[],wind_direction_10m:[],is_day:[],poss:[]};if(!ks.length)return H;
+  for(let t=Math.min(...ks),tEnd=Math.max(...ks);t<=tEnd;t++){const v=n=>L[n].get(t)?.v??null,rate=n=>{const x=L[n].get(t);return x&&x.v!=null?x.v/x.n:null};
+    const pr=rate('quantitativePrecipitation'),sn=rate('snowfallAmount'),ic=rate('iceAccumulation'),w=nwsCode(v('weather'),sn==null?0:sn/10,pr||0,ic||0,v('skyCover')),s=sunTimes(lat,lon,t*36e5+18e5);
+    const r1=x=>x==null?null:Math.round(x*10)/10,r2=x=>x==null?null:Math.round(x*100)/100;
+    H.time.push(t*3600);H.temperature_2m.push(r1(v('temperature')));H.precipitation_probability.push(v('probabilityOfPrecipitation'));H.precipitation.push(r2(pr));H.snowfall.push(sn==null?null:r2(sn/10));H.ice.push(r2(ic));
+    H.weather_code.push(w.code);H.visibility.push(v('visibility'));H.wind_speed_10m.push(r1(v('windSpeed')));H.wind_gusts_10m.push(r1(v('windGust')??v('windSpeed')));H.wind_direction_10m.push(v('windDirection'));
+    H.is_day.push(t*36e5+18e5>=s.rise&&t*36e5+18e5<s.set?1:0);H.poss.push(w.poss.length?w.poss:null)}
+  return H}
+const GP={},GPP={};let gpStore=store.get('rt.gp',{});
+let gpSaveT=0;const gpSave=()=>{clearTimeout(gpSaveT);gpSaveT=setTimeout(()=>{const keep={};Object.entries(gpStore).filter(([,x])=>Date.now()-x.t<WX_TTL).slice(-150).forEach(([k,x])=>keep[k]=x);gpStore=keep;store.set('rt.gp',gpStore)},600)};
+async function nwsGrid(g,lat,lon){const c=GP[g]||gpStore[g];if(c&&Date.now()-c.t<WX_TTL){delete gpStore[g];gpStore[g]=c;gpSave();return GP[g]=c}if(GPP[g])return GPP[g];
+  return GPP[g]=(async()=>{try{const j=await nwsGet(`${NWS}/gridpoints/${g}`);const d=gridHourly(j.properties||{},lat,lon);if(!d.time.length)throw new Error('the forecast for this area was empty');
+      const o=GP[g]={t:Date.now(),d};delete gpStore[g];gpStore[g]=o;gpSave();return o}
+    finally{delete GPP[g]}})()}
+async function fetchWx(samples){const pts=[];samples.forEach(p=>{if(p.eta<=fcEnd()&&!wxFresh(p.k)&&!pts.some(q=>q.k===p.k))pts.push(p)});if(!pts.length)return null;
+  let err=null;await pool(pts,4,async p=>{const [la,lo]=p.k.split(',').map(Number),g=await nwsPoint(la,lo);
+    if(g===0){C.wx[p.k]={none:true};C.wxT[p.k]=Date.now();return}
+    if(!g){err=err||new Error('the location lookup failed');return}
+    try{const G=await nwsGrid(g.g,la,lo);C.wx[p.k]={timezone:g.tz,hourly:G.d};C.wxT[p.k]=G.t}catch(e){err=err||e}});
   return err?wxErrText(err):null}
+/* time zone for a stop when the place search didn't give one: from NWS, else a rough guess from longitude */
+const guessTz=lon=>{const o=Math.round(-lon/15);return o===0?'UTC':`Etc/GMT${o>0?'+':''}${o}`};
+
+/* ---------- days 8-14: NOAA Climate Prediction Center 6-10 and 8-14 day outlooks ----------
+   Odds that the whole period is warmer/colder and wetter/drier than normal; no day-by-day weather. */
+const CPC='https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/';
+let OL=null,OLP=null,OLT=0,OLERR=null;
+async function fetchOutlook(){if(OL&&Date.now()-OLT<3*36e5)return OL;if(OLP)return OLP;
+  return OLP=(async()=>{const out=[];
+    try{await Promise.all([['cpc_6_10_day_outlk','6–10 day'],['cpc_8_14_day_outlk','8–14 day']].map(async([svc,per],pi)=>{for(const lay of [0,1]){
+        const j=await getJSON(`${CPC}${svc}/MapServer/${lay}/query?where=1%3D1&outFields=start_date,end_date,prob,cat&returnGeometry=true&outSR=4326&maxAllowableOffset=0.05&f=geojson`,{},30000);
+        (j.features||[]).forEach(f=>{const a=f.properties||{};if(f.geometry)out.push({per,pi,v:lay?'p':'t',cat:a.cat,prob:+a.prob,s:+a.start_date,e:+a.end_date,g:f.geometry,bb:gbb(f.geometry)})})}}));
+      OL=out;OLT=Date.now();OLERR=null}catch(e){OLERR='the NOAA outlook could not be loaded';OL=OL||[]}finally{OLP=null}return OL})()}
+/* outlook at a point on its local date: {per,s,e,t:{cat,prob},p:{cat,prob}}; cat 'EC' = equal chances */
+function outlookAt(p){if(!OL||!OL.length)return null;const d=Date.parse(locDate(p)+'T12:00:00Z');
+  for(const pi of [0,1]){const fs=OL.filter(f=>f.pi===pi);if(!fs.length||d<fs[0].s||d>fs[0].e+864e5)continue;
+    const at=v=>{const f=fs.find(f=>f.v===v&&pip(p.lon,p.lat,f.g,f.bb));return f?{cat:f.cat,prob:f.prob}:{cat:'EC',prob:33}};
+    return{per:fs[0].per,s:fs[0].s,e:fs[0].e,t:at('t'),p:at('p')}}return null}
+function legOutlook(r){const ps=r.samples.filter(p=>p.w?.clim||p.w?.out);if(!ps.length)return null;const os=ps.map(p=>p.ol).filter(Boolean);if(!os.length)return{none:true};
+  const mode=v=>{const c={};os.forEach(o=>c[o[v].cat]=(c[o[v].cat]||0)+1);const k=Object.entries(c).sort((a,b)=>b[1]-a[1])[0][0];return{cat:k,prob:Math.max(...os.filter(o=>o[v].cat===k).map(o=>o[v].prob))}};
+  return{t:mode('t'),p:mode('p'),pers:[...new Set(os.map(o=>o.per))],s:Math.min(...os.map(o=>o.s)),e:Math.max(...os.map(o=>o.e)),part:os.length<ps.length}}
+function olText(o){const lk=x=>x.prob>=50?'likely':'leaning',a=[];
+  if(/Above|Below/.test(o.t.cat))a.push([lk(o.t),o.t.cat==='Above'?'warmer':'colder']);if(/Above|Below/.test(o.p.cat))a.push([lk(o.p),o.p.cat==='Above'?'wetter':'drier']);
+  const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+  if(!a.length)return o.t.cat==='Normal'||o.p.cat==='Normal'?'Near-normal temperatures and precipitation expected':'No clear signal: warmer, colder, wetter and drier are about equally likely';
+  return cap(a.length===2&&a[0][0]===a[1][0]?`${a[0][0]} ${a[0][1]} and ${a[1][1]} than normal`:a.map(x=>`${x[0]} ${x[1]}`).join(' and ')+' than normal')}
+const olShort=o=>[/Above|Below/.test(o.t.cat)?(o.t.cat==='Above'?'warmer':'colder'):'',/Above|Below/.test(o.p.cat)?(o.p.cat==='Above'?'wetter':'drier'):''].filter(Boolean).join(', ')||'near normal';
+
+/* ---------- past years: NOAA weather station records (GHCN-Daily), shipped as climate.bin.gz ----------
+   Built by tools/build_climate.py: for ~1,800 US stations, each 7-day block of the year over the past
+   10 years: share of days with snow, heavy snow, rain or snow, likely icing, freezing temperatures,
+   thunder and strong wind (the last two only where the station records them), median high and low,
+   and which past days had snow. Each route point uses the nearest station within 75 km. */
+const CLIM_KM=75,WIND_KM=100;let CLIM=null,CLIMP=null;C.clim={};
+async function loadClimate(){if(CLIM)return CLIM;if(CLIMP)return CLIMP;
+  return CLIMP=(async()=>{try{const r=await fetch('climate.bin.gz');if(!r.ok)throw new Error('HTTP '+r.status);let b=new Uint8Array(await r.arrayBuffer());
+      if(b[0]===0x1f&&b[1]===0x8b)b=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      return CLIM=parseClim(b)}finally{CLIMP=null}})()}
+function parseClim(b){const dv=new DataView(b.buffer,b.byteOffset,b.byteLength);if(String.fromCharCode(...b.slice(0,4))!=='RSC1')throw new Error('unexpected climate file');
+  const y0=dv.getUint16(4,true),y1=dv.getUint16(6,true),NB=dv.getUint16(8,true),n=dv.getUint32(10,true),grid=new Map();let o=14;
+  for(let i=0;i<n;i++){const s={lat:dv.getInt16(o,true)/100,lon:dv.getInt16(o+2,true)/100,wind:!!(b[o+4]&1),thunder:!!(b[o+4]&2),o:o+5,ob:o+5+NB*9};o+=5+NB*18;
+    const k=Math.floor(s.lat)+','+Math.floor(s.lon);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(s)}
+  return{y0,y1,NB,n,grid,b}}
+function nearStations(lat,lon,km,f){const out=[],la=Math.floor(lat),lo=Math.floor(lon);
+  for(let i=-1;i<=1;i++)for(let j=-2;j<=2;j++)(CLIM.grid.get((la+i)+','+(lo+j))||[]).forEach(s=>{if(f&&!f(s))return;const d=hav(lat,lon,s.lat,s.lon);if(d<=km)out.push({s,d})});
+  return out.sort((a,b)=>a.d-b.d)}
+const CUMD=[0,31,59,90,120,151,181,212,243,273,304,334];
+const climBlock=p=>{const ds=locDate(p),m=+ds.slice(5,7),d=+ds.slice(8,10);return Math.min(CLIM.NB-1,Math.floor((CUMD[m-1]+Math.min(d,m===2?28:31)-1)/7))};
+/* why some points on a leg have no weather */
+const missWhy=r=>{const ps=r.samples.filter(p=>p.miss);if(ps.length&&ps.every(p=>p.nous||p.nost))return ps.some(p=>p.nous)?'the National Weather Service only forecasts for the US, and part of this leg is outside it':'there’s no NOAA weather station close to part of this leg';
+  return WXERR||CLIMERR||'the weather service did not answer'};
+const locDate=p=>new Date(p.eta+Math.round(p.lon/15)*36e5).toISOString().slice(0,10);  // local calendar date at a point
+/* typical conditions at the moment you pass a point */
+function climAt(p){if(!CLIM)return null;const ns=nearStations(p.lat,p.lon,CLIM_KM);if(!ns.length)return null;
+  const s=ns[0].s,B=CLIM.b,bk=climBlock(p),r=s.o+bk*9,v=i=>B[r+i]===255?null:B[r+i]/250,i8=i=>B[r+i]<<24>>24;
+  const ws=s.wind?s:nearStations(p.lat,p.lon,WIND_KM,x=>x.wind)[0]?.s,wv=ws?B[ws.o+bk*9+6]:255;
+  const hi=i8(7),lo=i8(8),lh=((p.eta/36e5+p.lon/15)%24+24)%24,fr=lh>=6&&lh<15?(lh-6)/9:1-((lh+24-15)%24)/15;
+  const sun=sunTimes(p.lat,p.lon,p.eta),c={st:s,dkm:ns[0].d,bk,pSnow:v(0)??0,pHeavy:v(1)??0,pWet:v(2)??0,pIce:v(3)??0,pFreeze:v(4)??0,pStorm:v(5)??0,stormKnown:v(5)!=null,pWind:wv===255?null:wv/250,pFzr:0,hi,lo,y0:CLIM.y0,y1:CLIM.y1};
+  return{...c,clim:true,yrs:c.y0+'–'+c.y1,temp:lo+(hi-lo)*(.5-.5*Math.cos(Math.PI*Math.max(0,Math.min(1,fr)))),tLo:lo,tHi:hi,day:p.eta>=sun.rise&&p.eta<sun.set?1:0,
+    code:c.pSnow>=.25?71:c.pWet>=.3?61:c.pWet>=.15?3:1,pop:Math.round(c.pWet*100)}}
+/* how often, on the same past days, snow fell at any station along the leg (rain and icing: the highest single-station rate) */
+function legChances(sm){const ps=sm.filter(p=>p.w?.clim);if(!ps.length)return null;const ms=[...new Set(ps.map(p=>p.w.st.ob+p.w.bk*9))];
+  let n=0;for(let i=0;i<70;i++)if(ms.some(o=>(CLIM.b[o+(i>>3)]>>(i&7))&1))n++;
+  return{snow:n/70,wet:Math.max(...ps.map(p=>p.w.pWet)),ice:Math.max(...ps.map(p=>p.w.pIce)),stations:new Set(ps.map(p=>p.w.st)).size,noWind:ps.filter(p=>p.w.pWind==null).length/ps.length,far:ps.filter(p=>p.w.dkm>40).length/ps.length}}
+const climNeeded=()=>!CLIM&&!CLIMERR?R.flatMap(r=>r&&r.samples?r.samples:[]).filter(p=>p.w?.out):[];
+async function fetchClim(){await Promise.all([loadClimate().then(()=>{CLIMERR=null},e=>{CLIMERR='the historical weather file could not be loaded ('+e.message+')'}),fetchOutlook()])}
 const viaKey=v=>v?v.lat.toFixed(4)+','+v.lon.toFixed(4):'';
 const routeKey=(a,b,v)=>key(a)+'>'+(v?viaKey(v)+'>':'')+key(b);
 function legVia(i){const L=S.legs[i],a=S.stops[i],b=S.stops[i+1];return L&&L.via&&b&&L.via.for===key(a)+'>'+key(b)?L.via:null}
@@ -458,7 +569,7 @@ const ALT={};let altSeq=0,altT=0,altShow=null;
 const badHaz=p=>Math.max(0,...p.haz.filter(h=>h.t!=='Driving after dark').map(h=>h.s));
 function hazScore(sm){let s=0;sm.forEach((p,k)=>{const dt=k<sm.length-1?(sm[k+1].eta-p.eta)/3.6e6:.25,m=badHaz(p);if(m>=3)s+=3*dt+1;else if(m>=2)s+=dt+.3});return s}
 const hazNames=sm=>[...new Set(sm.flatMap(p=>p.haz.filter(h=>h.s>=2&&h.t!=='Driving after dark').map(h=>h.t)))];
-function wxFor(p){const w=wxAt(C.wx[p.k],p.eta);if(w)return w;return p.eta>fcEnd()?{out:true,last:fcEnd()}:null}
+function wxFor(p){if(p.eta>fcEnd())return{out:true,last:fcEnd()};const W=C.wx[p.k];if(!W||W.none)return null;const w=wxAt(W,p.eta);return w&&w.out&&p.eta<=fcEnd()?null:w}
 function evalRoute(rt,start){const sm=sampleRoute(rt,start);let ok=true;sm.forEach(p=>{p.w=wxFor(p);if(!p.w||p.w.out)ok=false;p.haz=hazards(p.w,p)});return{sm,score:hazScore(sm),ok}}
 function farthest(c,main){let best=null,bd=-1;const step=Math.max(1,Math.floor(c.length/60)),ms=Math.max(1,Math.floor(main.length/400));
   for(let k=step;k<c.length-step;k+=step){let d=1e9;for(let j=0;j<main.length;j+=ms){const e=hav(c[k][1],c[k][0],main[j][1],main[j][0]);if(e<d)d=e}if(d>bd){bd=d;best=c[k]}}
@@ -552,13 +663,14 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   if(allHist&&!(sev>=3)&&wks<2){const nm2=[...new Set(worst.map(g=>g.t.replace(/ (likely|possible|common)$/,'').toLowerCase()))],c=r.samples.find(p=>p.w?.clim).w,mon=fmt(r.start,tzA,{month:'long'});
     if(nm2.length){cls='warn';head=`In past years, ${nm2.slice(0,2).join(' and ')} ${nm2.length>1?'were':'was'} common here in ${mon}`}else{cls='ok';head=`In past years, conditions here in ${mon} were usually fine`}
     const lp=r.legP;if(lp&&lp.snow>=.35&&!nm2.includes('snow')){cls='warn';head=`In past years, snow often fell somewhere along this leg in ${mon}`}
-    why=`Typically ${U.temp(Math.min(...r.samples.map(p=>p.w.temp)))} to ${U.temp(Math.max(...r.samples.map(p=>p.w.temp)))} along the way at your driving times.${lp&&lp.snow>=.05?` On ${pc(lp.snow)} of past days around these dates, snow fell somewhere along this leg.`:''} Plan for these conditions, then check the real forecast about two weeks before you go.`}
-  if(r.miss&&sev<2&&wks<2&&!(allHist&&cls==='warn')){cls='na';head=r.miss===r.samples.length?'Weather couldn’t be loaded for this leg':'Weather couldn’t be loaded for part of this leg';why=`${(WXERR||CLIMERR||'The weather service did not answer').replace(/^./,c=>c.toUpperCase())}. Don’t read this leg as clear; try again later.`}
+    {const o=legOutlook(r);if(o&&!o.none)why=`NOAA outlook: ${olText(o).replace(/^./,c=>c.toLowerCase())}. `}
+    why+=`Typically ${U.temp(Math.min(...r.samples.map(p=>p.w.tLo)))} to ${U.temp(Math.max(...r.samples.map(p=>p.w.tHi)))} along the way.${lp&&lp.snow>=.05?` On ${pc(lp.snow)} of past days around these dates, snow fell somewhere along this leg.`:''} Plan for these conditions, then run RoadSight again within 7 days of leaving for a detailed forecast.`}
+  if(r.miss&&sev<2&&wks<2&&!(allHist&&cls==='warn')){cls='na';head=r.miss===r.samples.length?'Weather couldn’t be loaded for this leg':'Weather couldn’t be loaded for part of this leg';why=`${missWhy(r).replace(/^./,c=>c.toUpperCase()).replace(/^./,c=>c.toUpperCase())}. Don’t read this leg as clear; try again later.`}
   if(worst.length&&!why)why=Object.entries(worst.slice(0,3).reduce((m,g)=>{const w=where(g);(m[w]=m[w]||[]).push(g.t.toLowerCase());return m},{})).map(([w,ts])=>`${ts.join(' and ')} ${w}`).join('; ').replace(/^./,c=>c.toUpperCase())+'.'+
     (best?` ${best.kind==='time'?'Changing when you drive':'A different road'} avoids most of it.`:(A&&!A.none&&!A.busy&&!v?' No nearby road or departure time within 12 hours clearly avoids it.':''));
   else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':(x.wk||[]).some(z=>wzSev(z)>=2)?'Construction closes part of your route (see Construction and closures below).':'An official weather alert covers part of your route (see below).';
   r.adv={cls,head};
-  let h=`<div class="adv ${cls}"><div class="vh">${cls==='na'&&legLoading(r)?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}<b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}${r.hist?'<p class="histnote">Based on historical weather, not a forecast. For information only; actual conditions on your trip may be different.</p>':''}`;
+  let h=`<div class="adv ${cls}"><div class="vh">${cls==='na'&&legLoading(r)?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}<b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}${r.hist?'<p class="histnote">Based on the NOAA outlook and past years’ weather, not a forecast. For information only; actual conditions on your trip may be different.</p>':''}`;
   const opts=altHTML(i,r,best&&best.kind==='time');if(opts)h+=`<h4>Your options</h4>${opts}`;
   // on-the-road tips
   const tips=[];x.hz.forEach(g=>{const t=TIPS[g.t]||TIPS[TIPS_ALIAS[g.t]];if(t)tips.push([g.s,g.t,t])});
@@ -581,7 +693,7 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   if(H.has('Extreme heat')||H.has('Extreme heat likely'))prep.push('Extra water for everyone, and check coolant and tires');
   if(sev>=2&&x.legStates.length)prep.push(`Check the ${x.legStates.join(' and ')} road report${x.legStates.length>1?'s':''} shortly before you leave (see Official sources below)`);
   if(sev>=2)prep.push('Tell someone your route and when you expect to arrive');
-  if(r.hist)prep.push('A real forecast, road-by-road hazards and safer route suggestions become available about 16 days before this leg. Check back then');
+  if(r.hist)prep.push('A detailed forecast, road-by-road hazards and safer route suggestions become available about 7 days before this leg. Run RoadSight again then');
   else if(r.samples.some(p=>p.w?.out))prep.push('Part of this leg is beyond the forecast; check back closer to the date');
   else if((r.start-Date.now())>3*864e5&&worst.length)prep.push('This forecast is several days out; check again the day before');
   if(prep.length)h+='<h4>Before you go</h4><ul class="prep">'+prep.map(t=>`<li>${esc(t)}</li>`).join('')+'</ul>';
@@ -752,7 +864,8 @@ function compute(){let prevArr=NaN;R=S.legs.map((L,i)=>{const a=S.stops[i],b=S.s
   if(!rt){prevArr=NaN;return a.lat!=null&&b.lat!=null?{err:true,start}:null}
   const arr=start+rt.dur*1000;prevArr=arr;
   const samples=sampleRoute(rt,start);
-  samples.forEach(p=>{p.w=wxFor(p);if(p.w?.out){const c=climAt(p);if(c)p.w={...c,last:p.w.last}}p.miss=!p.w?!!WXERR:(p.w.out&&(C.clim[climKey(p)]===null||!!CLIMERR));p.haz=p.w?.clim?climHazards(p.w):hazards(p.w,p)});
+  samples.forEach(p=>{p.w=wxFor(p);p.nous=!!C.wx[p.k]?.none&&p.eta<=fcEnd();p.nost=false;if(p.w?.out){const c=climAt(p);if(c)p.w={...c,last:p.w.last};else if(CLIM)p.nost=true}
+    p.miss=!p.w?(!!WXERR||p.nous):(p.w.out&&(p.nost||!!CLIMERR));p.ol=p.w?.clim||p.w?.out?outlookAt(p):null;p.haz=p.w?.clim?climHazards(p.w):hazards(p.w,p)});
   const roads=buildRoads(rt,samples,start);
   const hist=samples.some(p=>p.w?.clim);
   return{rk,altKey:rk+'@'+Math.round(start/9e5)+(hist?'h':''),hist,legP:hist?legChances(samples):null,miss:samples.filter(p=>p.miss).length,start,arr,gap,dist:rt.dist,dur:rt.dur,coords:rt.coords,samples,roads}})}
@@ -770,51 +883,6 @@ function sampleRoute(rt,start){const c=rt.coords,n=c.length;let cum=[0],cd=[0];
   const total=cum[n-1]||rt.dur,step=Math.max(total/11,1800),ts=[];for(let t=0;t<total-step*.4;t+=step)ts.push(t);ts.push(total);
   let k=0;return ts.map(t=>{while(k<n-1&&cum[k+1]<t)k++;const p=c[Math.min(k+1,n-1)];const lat=p[1],lon=p[0];
     return{lat,lon,k:lat.toFixed(2)+','+lon.toFixed(2),eta:start+t*1000,km:cd[Math.min(k+1,n-1)]*1000,idx:Math.min(k+1,n-1)}})}
-/* ---------- historical conditions for dates beyond the forecast ----------
-   For each point past the ~16-day forecast: the same place, same time of day (±1 h) and
-   same dates (±3 days) over the past 10 years, from the Open-Meteo historical archive (ERA5). */
-const CLIM_YEARS=(()=>{const y=new Date().getUTCFullYear();return Array.from({length:10},(_,k)=>y-10+k)})();
-/* Past-years data is daily and kept per ~25 km cell (the archive's own grid) and calendar date,
-   so changing a departure hour or switching to a nearby road reuses what is already loaded. */
-const cell=v=>(Math.round(v*4)/4).toFixed(2);
-const locDate=p=>new Date(p.eta+Math.round(p.lon/15)*36e5).toISOString().slice(0,10);
-const climKey=p=>cell(p.lat)+','+cell(p.lon)+'@'+locDate(p).slice(5);
-C.clim=store.get('rt.clim2',{});
-const climNeeded=()=>R.flatMap(r=>r&&r.samples?r.samples:[]).filter(p=>p.w?.out&&!(climKey(p) in C.clim));
-const addYears=(ds,n)=>{const d=new Date(ds+'T00:00:00Z');d.setUTCFullYear(d.getUTCFullYear()+n);return d.toISOString().slice(0,10)};
-const addDays=(ds,n)=>new Date(Date.parse(ds+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
-const CLIM_VARS='weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,snowfall_sum,wind_gusts_10m_max,sunrise,sunset';
-async function fetchClim(src){const need={};(src||climNeeded()).forEach(p=>{const k=climKey(p);if(!need[k])need[k]={k,lat:+cell(p.lat),lon:+cell(p.lon),date:locDate(p)}});
-  const list=Object.values(need).sort((x,y)=>x.date<y.date?-1:1);if(!list.length)return;
-  const cl=[];list.forEach(q=>{const c=cl[cl.length-1];if(c&&Date.parse(q.date)-Date.parse(c[0].date)<=10*864e5)c.push(q);else cl.push([q])});
-  const jobs=[];cl.forEach(c=>{const cells=[];c.forEach(q=>{if(!cells.some(z=>z.lat===q.lat&&z.lon===q.lon))cells.push(q)});const Y0=+c[0].date.slice(0,4);
-    CLIM_YEARS.forEach((y,yi)=>{for(let o=0;o<cells.length;o+=50)jobs.push({yi,n:y-Y0,c,cells:cells.slice(o,o+50),a:addYears(addDays(c[0].date,-3),y-Y0),b:addYears(addDays(c[c.length-1].date,3),y-Y0)})})});
-  const got={},failed=new Set();let err=null;
-  await pool(jobs,2,async j=>{try{const res=await omJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${j.cells.map(q=>q.lat).join(',')}&longitude=${j.cells.map(q=>q.lon).join(',')}&start_date=${j.a}&end_date=${j.b}&daily=${CLIM_VARS}&timezone=auto`,45000);
-      const arr=Array.isArray(res)?res:[res];
-      j.cells.forEach((z,ci)=>{const D=arr[ci]?.daily;if(!D)return;j.c.forEach(q=>{if(q.lat!==z.lat||q.lon!==z.lon)return;const g=got[q.k]=got[q.k]||{days:new Array(70).fill(null),off:arr[ci].utc_offset_seconds||0};
-        for(let dd=-3;dd<=3;dd++){const i=D.time.indexOf(addYears(addDays(q.date,dd),j.n));if(i<0||D.temperature_2m_max[i]==null)continue;
-          const mins=t=>t?(+t.slice(11,13))*60+(+t.slice(14,16)):null;
-          g.days[j.yi*7+dd+3]={hi:D.temperature_2m_max[i],lo:D.temperature_2m_min[i],pr:D.precipitation_sum[i]||0,ra:D.rain_sum[i]||0,sn:D.snowfall_sum[i]||0,cd:D.weather_code[i]??0,gu:D.wind_gusts_10m_max[i]||0,rise:mins(D.sunrise[i]),set:mins(D.sunset[i])}}})})}
-    catch(e){err=e;j.c.forEach(q=>failed.add(q.k))}});
-  list.forEach(q=>{if(failed.has(q.k))return;const g=got[q.k],ds=g?g.days.filter(Boolean):[];if(ds.length<30){C.clim[q.k]=null;return}
-    const n=ds.length,fr=f=>ds.filter(f).length/n,med=a=>{const t=[...a].sort((x,y)=>x-y);return t[Math.floor(t.length/2)]},bits=f=>g.days.map(d=>d?(f(d)?'1':'0'):'-').join('');
-    const snow=d=>d.sn>=.5,wet=d=>d.pr>=2,ice=d=>d.lo<=0&&d.ra>=.5&&(d.sn>0||d.hi<=2||[56,57,66,67].includes(d.cd));
-    C.clim[q.k]={n,y0:CLIM_YEARS[0],y1:CLIM_YEARS[CLIM_YEARS.length-1],hi:med(ds.map(d=>d.hi)),lo:med(ds.map(d=>d.lo)),
-      pSnow:fr(snow),pHeavy:fr(d=>d.sn>=5),pWet:fr(wet),pIce:fr(ice),pFzr:fr(d=>[56,57,66,67].includes(d.cd)),pStorm:fr(d=>d.cd>=95),pWind:fr(d=>d.gu>=60),
-      rise:med(ds.map(d=>d.rise).filter(x=>x!=null)),set:med(ds.map(d=>d.set).filter(x=>x!=null)),off:g.off,bs:bits(snow),bw:bits(wet),bi:bits(ice)}});
-  CLIMERR=err?wxErrText(err).replace('weather service','historical weather service'):null;
-  const ks=Object.keys(C.clim);if(ks.length>1500)ks.slice(0,ks.length-1500).forEach(k=>delete C.clim[k]);
-  const keep={};Object.entries(C.clim).forEach(([k,v])=>{if(v)keep[k]=v});store.set('rt.clim2',keep)}
-/* typical conditions at the moment you pass a point: daily stats plus time of day */
-function climAt(p){const c=C.clim[climKey(p)];if(!c)return null;
-  const lm=((p.eta/6e4+c.off/60)%1440+1440)%1440,h=lm/60,fr=h>=6&&h<15?(h-6)/9:1-((h+24-15)%24)/15;
-  const temp=c.lo+(c.hi-c.lo)*(.5-.5*Math.cos(Math.PI*Math.max(0,Math.min(1,fr))));
-  return{...c,clim:true,yrs:c.y0+'–'+c.y1,temp,tLo:c.lo,tHi:c.hi,day:c.rise!=null&&c.set!=null?(lm>=c.rise&&lm<c.set?1:0):1,code:c.pSnow>=.25?71:c.pWet>=.3?61:c.pWet>=.15?3:1,pop:Math.round(c.pWet*100)}}
-/* chance, over the same 70 past days, that something happened somewhere along the leg */
-function legChances(sm){const cs=[...new Set(sm.filter(p=>p.w?.clim).map(p=>climKey(p)))].map(k=>C.clim[k]).filter(Boolean);if(!cs.length)return null;
-  const any=f=>{let n=0,t=0;for(let i=0;i<70;i++){const v=cs.map(c=>c[f][i]);if(v.every(x=>x==='-'))continue;t++;if(v.includes('1'))n++}return t?n/t:0};
-  return{snow:any('bs'),wet:any('bw'),ice:any('bi')}}
 const pc=x=>Math.round(x*100)+'%';
 function climHazards(c){const h=[],add=(t,s,why)=>h.push({t,s,why,hist:true}),days=x=>`on ${pc(x)} of past years’ days around this date`;
   if(c.pHeavy>=.1)add('Heavy snow',2,`5 cm (2 in) or more of snow fell ${days(c.pHeavy)}`);
@@ -823,12 +891,13 @@ function climHazards(c){const h=[],add=(t,s,why)=>h.push({t,s,why,hist:true}),da
   if(c.pIce>=.08)add('Ice risk',2,`Rain or mixed precipitation with temperatures below freezing ${days(c.pIce)}`);else if(c.lo<=0&&c.pWet>=.15)add('Ice risk',1,`Nights usually below freezing, and wet ${days(c.pWet)}`);
   if(c.pStorm>=.1)add('Thunderstorms possible',2,`Thunderstorms ${days(c.pStorm)}`);
   if(c.pWet>=.35&&c.pSnow<.15)add('Rain likely',1,`Rain ${days(c.pWet)}`);
-  if(c.pWind>=.25)add('Strong winds common',2,`Gusts over ${U.wind(60)} ${days(c.pWind)}`);
+  if(c.pFreeze>=.5&&!h.some(x=>/Ice|Freezing/.test(x.t)))add('Freezing temperatures',1,`Below freezing ${days(c.pFreeze)}; watch for icy patches`);
+  if(c.pWind!=null&&c.pWind>=.25)add('Strong winds common',2,`Gusts over ${U.wind(60)} ${days(c.pWind)}`);
   if(c.hi>=38)add('Extreme heat likely',2,`Highs usually around ${U.temp(c.hi)}`);if(c.hi<=-15)add('Extreme cold likely',2,`Highs usually around ${U.temp(c.hi)}`);
   if(c.day===0)add('Driving after dark',1,'Wildlife and reduced visibility');return h}
 function wxAt(w,eta){if(!w||!w.hourly||!isFinite(eta))return null;const H=w.hourly,t0=H.time[0]*1000,i=Math.round((eta-t0)/3600000);
   if(i<0||i>=H.time.length)return{out:true,last:H.time[H.time.length-1]*1000};
-  const at=j=>{const g=k=>H[k]?.[j];return{tz:w.timezone,temp:g('temperature_2m'),pop:g('precipitation_probability'),pr:g('precipitation'),sn:g('snowfall'),code:g('weather_code'),vis:g('visibility'),ws:g('wind_speed_10m'),gu:g('wind_gusts_10m'),wd:g('wind_direction_10m'),day:g('is_day')}};
+  const at=j=>{const g=k=>H[k]?.[j];return{tz:w.timezone,temp:g('temperature_2m'),pop:g('precipitation_probability'),pr:g('precipitation'),sn:g('snowfall'),code:g('weather_code'),vis:g('visibility'),ws:g('wind_speed_10m'),gu:g('wind_gusts_10m'),wd:g('wind_direction_10m'),day:g('is_day'),ice:g('ice'),poss:g('poss')}};
   const o=at(i);o.near=[i-1,i+1].filter(j=>j>=0&&j<H.time.length&&H.temperature_2m?.[j]!=null).map(at);return o}
 const WMO={0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Freezing fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Heavy freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Showers',81:'Showers',82:'Violent showers',85:'Snow showers',86:'Heavy snow showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Severe thunderstorm, hail'};
 function hazards(w,p){if(!w||w.out)return[];const h=hazAt(w);
@@ -850,6 +919,10 @@ function hazAt(w){const h=[],c=w.code,add=(t,s,why)=>h.push({t,s,why});
   if(w.temp<=1&&w.temp>-15&&(w.pr>0||w.pop>=50)&&![56,57,66,67].includes(c))add('Possible black ice',2,`${U.temp(w.temp)} with moisture around`);
   else if(w.temp<=-25)add('Extreme cold',2,`${U.temp(w.temp)}; carry warm gear in case of breakdown`);
   if(w.temp>=38)add('Extreme heat',2,`${U.temp(w.temp)}; watch engine temperature, carry water`);
+  if(w.ice>0&&!h.some(x=>/Freezing/.test(x.t)))add('Freezing rain possible',2,'A little ice accumulation is forecast');
+  if(w.poss){if(w.poss.some(x=>/freezing/.test(x))&&!h.some(x=>/Freezing/.test(x.t)))add('Freezing rain possible',2,'A chance of freezing rain or drizzle');
+    if(w.poss.includes('thunderstorms')&&!h.some(x=>/Thunder/.test(x.t)))add('Thunderstorms possible',1,'A chance of thunderstorms');
+    if(w.poss.some(x=>/snow/.test(x))&&!h.some(x=>/snow/i.test(x.t))&&(w.pop||0)>=30)add('Snow possible',2,`${w.pop}% chance of precipitation, possibly snow`)}
   if(w.day===0)add('Driving after dark',1,'Wildlife and reduced visibility');return h}
 
 /* traffic heuristics */
@@ -897,14 +970,19 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
    <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div><!--ADV-->`;
   h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)];const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
     const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
-    if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?'Forecast didn’t load':'<span class="spin" aria-hidden="true"></span>Loading…'}</div></div>`;
-    if(w.out)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?(C.clim[climKey(p)]===null?'No history for this spot':'Past years didn’t load'):'<span class="spin" aria-hidden="true"></span>Loading past years…'}</div></div>`;
-    if(w.clim)return `<div class="cell clim s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div><span class="htag">Typical</span>
-     <div class="tmp">${U.temp(w.temp)}</div><div class="mute">lows ${U.temp(w.tLo)} · highs ${U.temp(w.tHi)}</div><div>${w.pSnow>=.05?'Snow '+pc(w.pSnow)+' of days':'Rain '+pc(w.pWet)+' of days'}</div></div>`;
+    if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.nous?'No NWS forecast here (US only)':p.miss?'Forecast didn’t load':'<span class="spin" aria-hidden="true"></span>Loading…'}</div></div>`;
+    if(w.out)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?(p.nost?'No weather station nearby':'Past years didn’t load'):'<span class="spin" aria-hidden="true"></span>Loading outlook…'}</div></div>`;
+    if(w.clim)return `<div class="cell clim s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fD(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div><span class="htag">${p.ol?'Outlook':'Past years'}</span>
+     <div class="olw">${p.ol?esc(olShort(p.ol).replace(/^./,c=>c.toUpperCase())):'No outlook yet'}</div><div class="mute">Past years: ${w.pSnow>=.05?'snow '+pc(w.pSnow)+' of days':'rain '+pc(w.pWet)+' of days'}</div></div>`;
     return `<div class="cell s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div>
      <div class="tmp">${U.temp(w.temp)}</div><div>${esc(WMO[w.code]||'—')}</div><div class="mute">${w.pop??0}% precip · ${U.wind(w.ws)}</div></div>`}).join('')+'</div>';
-  if(r.hist){const c=r.samples.find(p=>p.w?.clim).w,all=r.samples.every(p=>p.w?.clim);h+=`<div class="hist" role="note"><b>Historical averages, not a forecast</b><p>${all?'This leg is':'Part of this leg is'} beyond the 16-day forecast, so ${all?'it shows':'those points show'} typical conditions for the same dates (give or take 3 days) over the past 10 years (${c.yrs}).${r.legP?` On those past days, snow fell somewhere along this leg ${pc(r.legP.snow)} of the time, and rain or snow ${pc(Math.max(r.legP.wet,r.legP.snow))} of the time.`:''} This is for planning only and may not match actual conditions on your trip. Check back within about two weeks of departure for a real forecast.</p></div>`}
-  else if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">${r.miss?'':'<span class="spin" aria-hidden="true"></span>'}Part of this leg is beyond the 16-day forecast (it runs to ${fD(last,tzA)}). Looking up past years’ weather for it…</p>`}
+  if(r.hist){const c=r.samples.find(p=>p.w?.clim).w,all=r.samples.every(p=>p.w?.clim),o=legOutlook(r),lp=r.legP;const dd=(a,b)=>fD(a+432e5,'UTC')+(b&&fD(b+432e5,'UTC')!==fD(a+432e5,'UTC')?' – '+fD(b+432e5,'UTC'):'');
+    const thin=[lp&&lp.far>.3?'Some of this leg is more than 40 km (25 mi) from the nearest station, so local conditions may differ.':'',lp&&lp.noWind>.5?'Wind is recorded only at larger airport stations, and none are close to much of this leg, so strong winds may be missed.':'','Ice is estimated from temperature and precipitation; stations don’t record freezing rain directly.'].filter(Boolean).join(' ');
+    h+=`<div class="hist" role="note"><b>Outlook, not a forecast</b><p>${all?'This leg is':'Part of this leg is'} more than 7 days away, beyond the National Weather Service forecast. `+
+      (o&&!o.none?`NOAA Climate Prediction Center ${esc(o.pers.join(' and '))} outlook for ${dd(o.s,o.e)}: <b>${esc(olText(o))}</b>${o.part?' (for the part of the leg it covers)':''}. Outlooks give the odds of the whole period being warmer, colder, wetter or drier than normal, not day-by-day weather.`
+        :OLERR?'The NOAA outlook couldn’t be loaded right now.':'NOAA outlooks reach only about 14 days ahead, so there’s no outlook for these dates yet.')+
+      ` Rerun RoadSight within 7 days of leaving for a detailed forecast.</p><b>In past years</b><p>Same week of the year, ${c.yrs}, from ${lp?.stations||1} NOAA weather station${lp?.stations===1?'':'s'} near the route${lp?`: snow fell somewhere along this leg on ${pc(lp.snow)} of those days, and rain or snow fell on up to ${pc(Math.max(lp.wet,lp.snow))}`:''}. Typical lows ${U.temp(Math.min(...r.samples.filter(p=>p.w?.clim).map(p=>p.w.tLo)))}, highs ${U.temp(Math.max(...r.samples.filter(p=>p.w?.clim).map(p=>p.w.tHi)))}. ${thin}</p></div>`}
+  else if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">${r.miss?'':'<span class="spin" aria-hidden="true"></span>'}Part of this leg is beyond the 7-day forecast (it runs to ${fD(last,tzA)}). Loading the NOAA outlook and past years’ weather for it…</p>`}
   const rush=rushFlags(r,tzA),hol=holiday(r.start,tzA);
   const nm=p=>C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(p.km)+' in';
   const grp=pts=>{const G={};pts.forEach(p=>p.haz.forEach(x=>{if(x.t==='Driving after dark')return;(G[x.t]=G[x.t]||{...x,pts:[]}).pts.push(p);if(x.s>G[x.t].s){G[x.t].s=x.s;G[x.t].why=x.why}}));return Object.values(G).sort((x,y)=>y.s-x.s)};
@@ -914,7 +992,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   const incLi=x=>{const s=incSev(x);return `<li class="s${s}"><div><b>${esc(CAT[x.iconCategory]||'Incident')}</b> — ${esc(x.events?.map(e=>e.description).join('; ')||'')}
      <small>Reported · ${esc([x.from,x.to].filter(Boolean).join(' to '))}${x.delay?' · delay '+dur(x.delay):''}${x.endTime?' · until '+esc(fDT(Date.parse(x.endTime),tzA)):''}</small></div></li>`};
   h+='<h3>Road conditions on your route</h3>';
-  if(r.miss)h+=`<p class="err">Weather didn’t load for ${r.miss===r.samples.length?'this leg':r.miss+' of '+r.samples.length+' points on this leg'}: ${esc(WXERR||CLIMERR||'the weather service did not answer')}. Roads marked “No data” are unknown, not clear. <button class="add" data-retry="1" style="margin:0">Try again</button></p>`;
+  if(r.miss)h+=`<p class="err">Weather didn’t load for ${r.miss===r.samples.length?'this leg':r.miss+' of '+r.samples.length+' points on this leg'}: ${esc(missWhy(r))}. Roads marked “No data” are unknown, not clear. <button class="add" data-retry="1" style="margin:0">Try again</button></p>`;
   if(!r.roads){h+='<ul class="hz">'+(grp(r.samples).map(hzLi).join('')||(r.miss?'':'<li class="s0"><div>No weather-related road hazards in the forecast for this leg.</div></li>'))+'</ul>'}
   else{const byRoad={};rel.forEach(x=>{const g=r.roads.find(g=>g.coords.some(c=>x._c&&segNear(c,x._c[0],x._c[1],.3)))||r.roads.find(g=>(x.roadNumbers||[]).some(n=>n.replace(/\s+/,'-')===g.label));(byRoad[g?g.label:'']=byRoad[g?g.label:'']||[]).push(x)});
     const rows=r.roads.map(g=>({g,hz:grp(r.samples.filter(p=>p.road===g.label)),inc:byRoad[g.label]||[]}));
@@ -947,7 +1025,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   const cl=rel.filter(q=>q.iconCategory===8).length,oi=rel.length-cl;if(cl)chips.push(`<span class="chip c3">${cl} road closure${cl>1?'s':''}</span>`);if(oi)chips.push(`<span class="chip c2">${oi} incident${oi>1?'s':''}</span>`);
   {const n=k=>wk.filter(z=>z.kind===k).length,c=n('closed')+n('detour'),l=n('lanes'),w=n('works');if(c)chips.push(`<span class="chip c${wk.some(z=>z.kind==='closed'&&z.on)?3:2}">${c} construction closure${c>1?'s':''}</span>`);if(l)chips.push(`<span class="chip">${l} lane closure${l>1?'s':''}</span>`);if(w)chips.push(`<span class="chip">${w} work zone${w>1?'s':''}</span>`)}
   fireRisk(r,16).slice(0,2).forEach(f=>chips.push(`<span class="chip c${f.off<=8?3:2}">${esc(f.name)} Fire nearby</span>`));
-  if(r.miss)chips.push('<span class="chip">Weather didn’t load</span>');else if(r.hist)chips.push('<span class="chip hchip">Historical averages, not a forecast</span>');else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
+  if(r.miss)chips.push('<span class="chip">Weather didn’t load</span>');else if(r.hist){const o=legOutlook(r);chips.push(`<span class="chip hchip">${o&&!o.none?'Outlook: '+esc(olShort(o)):'Past years only'}, not a forecast</span>`)}else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
   if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
   const ad=r.adv||{cls:'ok',head:'Good to go'};
   mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
@@ -1299,7 +1377,7 @@ const openKey=()=>{$('#keyIn').value=tomKey;$('#keyDlg').showModal()};
 $('#keyBtn').addEventListener('click',openKey);
 $('#itin').addEventListener('click',e=>{if(e.target.dataset.key)openKey();const d=e.target.closest('button')?.dataset;if(!d)return;
   if(d.svshow!=null){sevShow(+d.svshow);return}
-  if(d.retry){WXERR=CLIMERR=null;Object.keys(C.clim).forEach(k=>{if(C.clim[k]===null)delete C.clim[k]});plan();return}
+  if(d.retry){WXERR=CLIMERR=null;Object.keys(C.wxT).forEach(k=>delete C.wxT[k]);plan();return}
   if(d.usealt){const [i,k]=d.usealt.split(':').map(Number),r=R[i],o=ALT[r?.altKey]?.routes?.[k];if(!o)return;
     S.legs[i].via={lat:o.via.lat,lon:o.via.lon,label:o.label,for:key(S.stops[i])+'>'+key(S.stops[i+1])};altShow=null;save();plan()}
   if(d.unvia){delete S.legs[+d.unvia].via;save();plan()}
@@ -1338,11 +1416,9 @@ const HIGH_CRIME=550;
 async function loadSC(){if(SC)return SC;const j=await getJSON('https://supercharge.info/service/supercharge/allSites',{},90000);
   return SC=j.filter(x=>x.gps&&['OPEN','EXPANDING','CLOSED_TEMP'].includes(x.status)).map(x=>({id:x.id,n:x.name,lat:x.gps.latitude,lon:x.gps.longitude,st:x.status,stalls:x.stallCount||0,kw:x.powerKilowatt||0,other:!!x.otherEVs,fac:x.facilityName||'',
     addr:[x.address?.street,x.address?.city,x.address?.state].filter(Boolean).join(', ')}))}
-/* time zones along a route, from a few dozen points (one request) */
-async function tzAlong(rts){const pts=[];rts.forEach(rt=>{const n=rt.coords.length;for(let j=0;j<=24;j++){const k=Math.round(j*(n-1)/24);pts.push({rt,k,lat:rt.coords[k][1],lon:rt.coords[k][0]})}});
-  for(let o=0;o<pts.length;o+=50){const ch=pts.slice(o,o+50);
-    try{const j=await omJSON(`https://api.open-meteo.com/v1/forecast?latitude=${ch.map(p=>p.lat.toFixed(3)).join(',')}&longitude=${ch.map(p=>p.lon.toFixed(3)).join(',')}&timezone=auto&forecast_days=1&current=temperature_2m`);
-      const arr=Array.isArray(j)?j:[j];ch.forEach((p,i)=>p.tz=arr[i]?.timezone||null)}catch{}}
+/* time zones along a route, from NWS point lookups (shared with the forecast) */
+async function tzAlong(rts){const pts=[];rts.forEach(rt=>{const n=rt.coords.length;for(let j=0;j<=12;j++){const k=Math.round(j*(n-1)/12);pts.push({rt,k,lat:rt.coords[k][1],lon:rt.coords[k][0]})}});
+  await pool(pts,4,async p=>{const g=await nwsPoint(p.lat,p.lon);p.tz=g?g.tz:null});
   rts.forEach(rt=>rt._tz=pts.filter(p=>p.rt===rt&&p.tz))}
 const tzAtK=(rt,k,fb)=>{const L=rt._tz||[];return L.length?L.reduce((b,p)=>Math.abs(p.k-k)<Math.abs(b.k-k)?p:b).tz:fb||null};
 const coordAt=(rt,pos)=>{const k=idxAt(cumOf(rt).ct,pos);return{k,lat:rt.coords[k][1],lon:rt.coords[k][0]}};
@@ -1516,7 +1592,7 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   // weather along the candidates (forecast, or past years beyond it) and severe alerts
   say('Getting weather along the way…');const all=ok.flatMap(sc=>evalPts(sc.rt).map(p=>({...p,eta:sc.etaAt(p.pos)})));
   const we=await fetchWx(all);await fetchSevere();await sevPrepare();
-  all.forEach(p=>p.w=wxFor(p));if(all.some(p=>p.w?.out)){say('Looking up past years’ weather for dates beyond the forecast…');await fetchClim(all.filter(p=>p.w?.out&&!(climKey(p) in C.clim)))}
+  all.forEach(p=>p.w=wxFor(p));if(all.some(p=>p.w?.out)){say('Loading the NOAA outlook and past years’ weather…');await fetchClim()}
   if(we)notes.push('Some forecasts could not be loaded ('+we+'), so weather may be missing from this plan.');
   ok.forEach(sc=>sc.ev=evalSched(sc,q));
   // first pick: the fastest route, unless a slightly slower one does clearly better on what they want to avoid; they can pick any other route afterwards
@@ -1531,7 +1607,7 @@ async function finishPlan(base,pick,say,why){const {q,ok}=base,filled=base.fille
   // shift days and start times to dodge forecast weather
   let shifted=null;
   if(q.avoidWx&&best.ev.wx>0){const forecastOnly=best.ev.hist<.5;best={...best};
-    if(!forecastOnly)notes.push('Most of this trip is beyond the 16-day forecast, so departure times were not adjusted for weather. Typical conditions from past years are shown instead.');
+    if(!forecastOnly)notes.push('Most of this trip is beyond the 7-day forecast, so departure times were not adjusted for weather. The NOAA outlook and past years’ conditions are shown instead.');
     else{say('Trying other departure times to avoid bad weather…');const spare=q.arrive&&!q.leaveAuto?Math.max(0,dayDiff(localDate(best.arrive,best.tzD),q.arrive)):0;let cur=best;cur.shift=0;cur.offs=[];
       const tryS=(shift,offs)=>{if(addDay(best.leave,shift)<todayStr())return null;const t=schedule(best.rt,q,{leave:best.leave,shift,offs});if(t.probs.length)return null;t.shift=shift;t.offs=offs;t.ev=evalSched(t,q);return t};
       for(const s of q.leaveAuto?[-1,-2,-3]:[1,2,3].slice(0,spare)){const t=tryS(s,[]);if(t&&t.ev.score<cur.ev.score-1)cur=t}
@@ -1546,7 +1622,7 @@ async function finishPlan(base,pick,say,why){const {q,ok}=base,filled=base.fille
   if(q.avoidDark&&best.ev.dark>.1)notes.push(`About ${dur(best.ev.dark*3600)} of driving is still after dark.`);
   if(!q.avoidDark&&best.ev.dark>.5)notes.push(`About ${dur(best.ev.dark*3600)} of driving is after dark. Turn on “avoid driving in darkness” to plan around it.`);
   if(best.N===1&&best.T<q.minH*3600)notes.push(`This trip is only ${dur(best.T)} of driving, less than your daily minimum, so it’s planned as one day.`);
-  if(best.ev.hist>.5)notes.push('Most of this trip is more than about 16 days away, so weather is based on past years, not a forecast. It is for planning only and may not match actual conditions.');
+  if(best.ev.hist>.5)notes.push('Most of this trip is more than 7 days away, so weather comes from the NOAA outlook and past years, not a forecast. It is for planning only; run the planner again within a week of leaving.');
   return base.fin[best.rt.alt]={q,sc:best,alts:ok.filter(s=>s.rt!==best.rt),filled,notes:[...notes,...best.notes],probs:[],base}}
 /* which compared route is fastest, shortest and safest (at the planned times, before any time changes) */
 function routeTags(base){const all=base.ok,b=f=>all.reduce((m,x)=>f(x)<f(m)?x:m);const F=b(x=>x.rt.dur),Sh=b(x=>x.rt.dist),Sf=b(x=>x.ev.score);

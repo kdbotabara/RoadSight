@@ -14,8 +14,10 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
   - sets departure times, moving them when the forecast shows bad weather, and lists the legs that need attention
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
 - **Itinerary:** origin, stops and destination with search, reordering and time zones. Legs can be collapsed to a one-glance summary. Each leg either departs at a set time or continues on arrival after an optional stop.
-- **Weather along each leg:** hourly forecasts at about a dozen points, timed to when you'll pass them (up to about 16 days ahead).
-- **Historical averages for trips further out:** past the forecast range, each leg shows how often snow, rain, ice and wind occurred on the same dates (±3 days) over the past 10 years, including the chance of meeting snow anywhere along the leg. It is clearly labeled as informational only, because actual conditions may differ.
+- **Weather along each leg:** hourly National Weather Service forecasts at about a dozen points, timed to when you'll pass them, for the next 7 days. Hazards use the NWS's detailed grid data: snowfall, ice accumulation, wind gusts, visibility, temperature, chance of precipitation and weather type.
+- **Legs more than 7 days out:** no hourly numbers and no go/delay advice. Instead, each leg shows, clearly labeled as an outlook and not a forecast:
+  - the NOAA Climate Prediction Center 6–10 or 8–14 day outlook as a trend, such as "Likely colder and wetter than normal" (outlooks reach about 14 days ahead)
+  - past years at NOAA weather stations near the route: how often snow, rain, icing, freezing temperatures and strong wind occurred in the same week of the year over the past 10 years, including how often snow fell anywhere along the leg. Where station coverage is thin (wind is only recorded at larger airports, and ice is estimated), the leg says so.
 - **Road conditions by road:** each highway on the leg, with forecast hazards such as snow, ice, fog, wind, storms and heat. With a free TomTom key, reported closures, crashes and roadworks are added.
 - **Advice panel:** a recommendation for each leg (go, delay, leave earlier, take another route or postpone), hazard-specific driving tips, breaks and a pre-trip checklist.
 - **Safer options:** alternate routes and departure times that avoid hazardous stretches, with one-click switching.
@@ -45,9 +47,9 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | --- | --- |
 | Place search | [Open-Meteo Geocoding](https://open-meteo.com/), [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.org/) (OpenStreetMap data) |
 | Routing | [OSRM](https://project-osrm.org/) public demo server (OpenStreetMap data) |
-| Weather forecasts | [Open-Meteo](https://open-meteo.com/) |
-| Historical weather (trips beyond the forecast range) | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) (ERA5 reanalysis) |
-| Weather alerts, forecast offices and counties | [US National Weather Service API](https://www.weather.gov/documentation/services-web-api) |
+| Weather forecasts (next 7 days), alerts, time zones, forecast offices and counties | [NOAA National Weather Service API](https://www.weather.gov/documentation/services-web-api) (raw gridpoint forecasts) |
+| Outlooks (days 8–14) | [NOAA Climate Prediction Center](https://www.cpc.ncep.noaa.gov/) 6–10 and 8–14 day temperature and precipitation outlooks, via [NOAA's map services](https://mapservices.weather.noaa.gov/vector/rest/services/outlooks) |
+| Past years' weather (trips more than 7 days out) | [NOAA NCEI Global Historical Climatology Network – Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) station records, 2016–2025, precomputed into `climate.bin.gz` (about 0.7 MB) by `tools/build_climate.sh` |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Work zones | State feeds listed in the [USDOT WZDx feed registry](https://data.transportation.gov/d/69qe-yiui) that need no key |
 | Towns and service areas for planned stops | [OpenStreetMap](https://www.openstreetmap.org/) via the [Overpass API](https://overpass-api.de/) |
@@ -62,8 +64,26 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 - Work zone coverage depends on the state. Many state feeds need a key or block reading from web pages, so for those states the leg links to the state road report instead (a TomTom key fills most of the gap). Construction schedules change often; check again the day you leave.
 - Drive times assume normal traffic. Live traffic needs the optional TomTom key.
 - Forecast hazards are estimates from model forecasts. Always check official state road reports (linked in each leg) before you set off.
-- Historical averages describe what was typical in past years. They are not a forecast and may not match the conditions on your trip.
+- Weather covers the US only. The National Weather Service forecasts only for the US and its territories, and the station records shipped with the app are US stations. Points outside the US show **No NWS forecast here**.
+- Forecasts run 7 days ahead. Further out, the CPC outlooks give only the odds of a warmer, colder, wetter or drier period, not snow or ice, and they stop at about 14 days. RoadSight doesn't show the week 3–4 outlook because NOAA doesn't publish it in a form a web page can read.
+- Past years' weather is by week of the year (the 7 days around your date, rounded to the nearest week) at the nearest of about 2,000 NOAA stations, within 75 km (47 mi). Coverage is thinnest in the mountain West and on long rural stretches. Strong wind is recorded only at about 350 larger airport stations. Freezing rain isn't recorded directly, so icing is estimated from temperature and precipitation (plus glaze and ice pellet reports where stations make them). Thunder comes from airport stations only. These describe what was typical. They are not a forecast.
+- NWS asks API users to send a descriptive User-Agent header. Web pages can't set that header (the browser sends its own, which NWS accepts), so RoadSight identifies itself only through the browser's.
 - Crime figures are county-wide averages from older FBI data. They are not a measure of neighborhood safety.
-- The free public services used here have fair-use limits and may occasionally be slow or unavailable. If weather can't be loaded (for example, the weather service's daily limit was reached), the affected legs are marked **No weather data**, not clear.
+- The free public services used here have fair-use limits and may occasionally be slow or unavailable. If weather can't be loaded, the affected legs are marked **No weather data**, not clear.
 
-This project is not affiliated with Tesla, the FBI, the National Weather Service or any data provider.
+## Attribution
+
+Weather forecasts and alerts: NOAA National Weather Service. Outlooks: NOAA Climate Prediction Center. Past weather: NOAA National Centers for Environmental Information, Global Historical Climatology Network – Daily (doi:10.7289/V5D21VHZ), via the NOAA Open Data Dissemination program on AWS. NOAA data is public domain; NOAA does not endorse RoadSight.
+
+## Remaining issues before monetizing
+
+These services have terms that may not allow, or may limit, use in an app with ads or a tip jar. They still need replacing or a closer read:
+
+- **Place search: Open-Meteo Geocoding** is free for non-commercial use only (same terms as the Open-Meteo weather API this version removed).
+- **Place search: Photon (komoot) and Nominatim (OpenStreetMap Foundation)** are free public servers with fair-use policies (Nominatim allows at most 1 request per second and no heavy use). A commercial app should use a paid or self-hosted geocoder.
+- **Routing: the OSRM public demo server** is meant for demos and light use, not production apps.
+- **Map tiles: Esri World Street Map** needs an ArcGIS account for commercial use. OpenTopoMap and CARTO also have usage terms for commercial traffic.
+- **Overpass API (OpenStreetMap)** is a shared public server with fair-use limits.
+- **TomTom** (optional, the user's own key) has its own free-tier terms.
+
+This project is not affiliated with Tesla, the FBI, NOAA, the National Weather Service or any data provider.
