@@ -9,7 +9,8 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Route planner:** answer a few questions (origin, destination, leave and arrive-by dates, least and most driving per day, number of stops, electric vehicle and range). Optionally avoid significant weather, driving in darkness or high-crime areas. The planner:
   - fills in anything left blank and explains anything that makes the trip impossible
   - compares the routes it finds and labels the fastest, shortest and safest; pick any route from the list (or tap a label) to see the plan for it
-  - splits the drive into days and places overnight, charging (Tesla Supercharger) and break stops
+  - splits the drive into days and places overnight, charging (Tesla Supercharger) and break stops. Breaks and overnight stops are always in a real town, city or highway service area (from OpenStreetMap), never at a random point on the road; if a long stretch has no town, the plan says so
+  - for an electric vehicle, plans each charging hop to arrive with about 20% range left, and prefers chargers where another one further on is still reachable on the same charge, in case the first is out of service. Each charging stop lists its backup, and the plan warns about any charger without one
   - sets departure times, moving them when the forecast shows bad weather, and lists the legs that need attention
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
 - **Itinerary:** origin, stops and destination with search, reordering and time zones. Legs can be collapsed to a one-glance summary. Each leg either departs at a set time or continues on arrival after an optional stop.
@@ -49,6 +50,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Weather alerts, forecast offices and counties | [US National Weather Service API](https://www.weather.gov/documentation/services-web-api) |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Work zones | State feeds listed in the [USDOT WZDx feed registry](https://data.transportation.gov/d/69qe-yiui) that need no key |
+| Towns and service areas for planned stops | [OpenStreetMap](https://www.openstreetmap.org/) via the [Overpass API](https://overpass-api.de/) |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
 | Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
 | Crime overlay | [County Health Rankings](https://www.countyhealthrankings.org/) 2022 release: FBI Uniform Crime Reporting violent crime per 100,000 residents (2014 and 2016 average), embedded in the page |

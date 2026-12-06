@@ -178,7 +178,7 @@ dialog::backdrop{background:#0008}
 .pqbad{border-left:6px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--paper));border-radius:8px;padding:6px 12px}.pqbad li{margin:6px 0}
 .pqsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 10px}.pqsum div{background:var(--chip);border-radius:8px;padding:8px}.pqsum span{display:block;font-size:12px;color:var(--mute)}.pqsum b{font-size:15px}
 .pqnotes li{margin:4px 0}.pqdays{padding-left:0;list-style:none}.pqdays li{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}.pqdh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
-.pqh{margin:14px 0 6px;font-size:16px}.pqtw{overflow-x:auto}.pqtab{border-collapse:collapse;width:100%;font-size:14px}.pqtab th,.pqtab td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}.pqtab th{font-size:12px;color:var(--mute);font-weight:600}.pqtab tr.on td{background:color-mix(in srgb,var(--sign) 14%,var(--paper))}.pqt.pqon{background:var(--sign);color:var(--signink);font-weight:700}.pqtab tr.pick{cursor:pointer}.pqtab tr.pick:hover td{background:color-mix(in srgb,var(--sign) 7%,var(--paper))}.pqrt{display:flex;gap:8px;align-items:flex-start}.pqrt input{flex:none;width:18px;height:18px;min-height:0;margin:2px 0 0;padding:0;accent-color:var(--ink)}.pqtags{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}.pqtb{border:1px solid var(--line);cursor:pointer;font:inherit;font-size:12px;color:inherit}.pqtb:hover{border-color:var(--ink)}.pqtab.busy{opacity:.55;pointer-events:none}
+.pqh{margin:14px 0 6px;font-size:16px}.pqtw{overflow-x:auto}.pqtab{border-collapse:collapse;width:100%;font-size:14px}.pqtab th,.pqtab td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}.pqtab th{font-size:12px;color:var(--mute);font-weight:600}.pqtab tr.on td{background:color-mix(in srgb,var(--sign) 14%,var(--paper))}.pqt.pqon{background:var(--sign);color:var(--signink);font-weight:700}.pqtab tr.pick{cursor:pointer}.pqtab tr.pick:hover td{background:color-mix(in srgb,var(--sign) 7%,var(--paper))}.pqrt{display:flex;gap:8px;align-items:flex-start}.pqrt input{flex:none;width:18px;height:18px;min-height:0;margin:2px 0 0;padding:0;accent-color:var(--ink)}.pqtags{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}.pqtb{border:1px solid var(--line);cursor:pointer;font:inherit;font-size:12px;color:inherit}.pqtb:hover{border-color:var(--ink)}.pqtab.busy{opacity:.55;pointer-events:none}.pqbk{color:var(--mute);font-size:12px}
 .pqt{font-size:12px;background:var(--chip);border-radius:4px;padding:1px 6px}.pqhz{color:var(--warn);font-weight:600;margin-top:4px}.pqwarn{border-left:6px solid var(--sign);padding:6px 10px;background:color-mix(in srgb,var(--sign) 12%,var(--paper));border-radius:6px}
 .plansum{border:1px solid var(--line);border-left:6px solid var(--sign);border-radius:10px;padding:8px 12px;margin:0 0 12px;background:var(--paper)}.plansum summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;min-height:32px}
 .plansum ul{margin:6px 0;padding-left:20px}.pqatt{list-style:none;padding-left:0!important}.pqatt li{margin:6px 0}
@@ -1356,9 +1356,32 @@ function scAlong(rt){if(rt._sc)return rt._sc;const {cd,ct}=cumOf(rt),c=rt.coords
     const km=hav(s.lat,s.lon,c[bk][1],c[bk][0]);if(km<=8)out.push({s,k:bk,pos:ct[bk],km:cd[bk],off:km})});
   return rt._sc=out.sort((a,b)=>a.pos-b.pos)}
 
+/* towns, cities and highway service areas along each route (OpenStreetMap, via Overpass): real places to stop */
+const OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+function nearOnRoute(rt,lat,lon){const {cd,ct}=cumOf(rt),c=rt.coords,st=Math.max(1,Math.floor(c.length/3000));let best=1e9,bk=0;
+  for(let k=0;k<c.length;k+=st){const d=Math.abs(c[k][1]-lat)+Math.abs(c[k][0]-lon)*Math.cos(lat*Math.PI/180);if(d<best){best=d;bk=k}}
+  const a=Math.max(0,bk-st),b=Math.min(c.length-1,bk+st);for(let k=a;k<=b;k++){const d=Math.abs(c[k][1]-lat)+Math.abs(c[k][0]-lon)*Math.cos(lat*Math.PI/180);if(d<best){best=d;bk=k}}
+  return{k:bk,pos:ct[bk],km:cd[bk],off:hav(lat,lon,c[bk][1],c[bk][0])}}
+async function townsAlong(rts){const need=rts.filter(rt=>!rt._towns);if(!need.length)return true;
+  const line=rt=>{const c=rt.coords,{cd}=cumOf(rt),L=cd[cd.length-1],gap=Math.max(3,L/350),out=[];let last=-1e9;
+    c.forEach((p,k)=>{if(cd[k]-last>=gap||k===c.length-1){out.push(p[1].toFixed(4)+','+p[0].toFixed(4));last=cd[k]}});return out.join(',')};
+  const body='[out:json][timeout:90];('+need.map(rt=>{const l=line(rt);return `node[place~"^(city|town)$"](around:9000,${l});nwr[highway=services](around:2000,${l});`}).join('')+');out center tags;';
+  let j=null;for(const u of OVP){try{j=await getJSON(u,{method:'POST',body:'data='+encodeURIComponent(body),headers:{'Content-Type':'application/x-www-form-urlencoded'}},100000);if(j&&Array.isArray(j.elements))break;j=null}catch{}}
+  if(!j)return false;
+  const els=j.elements.map(e=>({lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,name:e.tags?.name||'',kind:e.tags?.highway==='services'?'services':e.tags?.place,pop:+String(e.tags?.population||'').replace(/[^\d]/g,'')||0})).filter(e=>isFinite(e.lat)&&isFinite(e.lon)&&e.name);
+  need.forEach(rt=>{const out=[];els.forEach(e=>{const m=nearOnRoute(rt,e.lat,e.lon);if(m.off>(e.kind==='city'?10:e.kind==='town'?6:1.5))return;if(out.some(o=>o.name===e.name&&hav(o.lat,o.lon,e.lat,e.lon)<3))return;out.push({...e,...m})});
+    rt._towns=out.sort((a,b)=>a.pos-b.pos)});return true}
+/* "Salina, Kansas" for a town; "Midway Services (near Town, State)" for a service area */
+async function townName(t){const pl=await placeName(t.lat,t.lon),st=(pl.split(',')[1]||'').trim();
+  return t.kind==='services'?(pl?`${t.name} (near ${pl})`:t.name):st?`${t.name}, ${st}`:pl&&pl.split(',')[0].trim()===t.name?pl:t.name}
+/* stopping places on a route: towns, service areas and (for an EV, or when towns can't be loaded) Superchargers */
+function stopPlaces(rt,q){const out=[];
+  (rt._towns||[]).forEach(t=>out.push({pos:t.pos,km:t.km,lat:t.lat,lon:t.lon,town:t,kind:t.kind,w:t.kind==='city'?0:t.kind==='services'?.15:.1}));
+  if(q.ev||!rt._towns)scAlong(rt).forEach(x=>out.push({pos:x.pos,km:x.km,lat:x.s.lat,lon:x.s.lon,sc:x.s,kind:'sc',w:q.ev?0:.05}));
+  return out.filter(x=>!q.avoidCrime||!((crimeAt(x.lon,x.lat)||{}).rate>=HIGH_CRIME)).sort((a,b)=>a.pos-b.pos)}
 /* one candidate schedule on one route. opt.offs: start-time shift in hours per day; opt.shift: days later */
 function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o.tz,probs=[],notes=[];const offs=opt.offs||[],shift=opt.shift||0,L0=opt.leave||q.leave;
-  const usable=q.ev?q.range*.8:Infinity,speed=cd[cd.length-1]/T; // km per second
+  const usable=q.ev?q.range*.6:Infinity,speed=cd[cd.length-1]/T; // km per second
   const startOf=(pos,i)=>{const c=coordAt(rt,pos),tz=tzAtK(rt,c.k,tz0),ds=addDay(L0,shift+i);
     let t=q.avoidDark?sunTimes(c.lat,c.lon,zonedToUtc(ds+'T12:00',tz)).rise+20*6e4:zonedToUtc(ds+'T08:00',tz);
     t+=(offs[i]||0)*36e5;if(i===0&&t<Date.now()+30*6e4)t=Math.ceil((Date.now()+30*6e4)/9e5)*9e5;return{t,tz,c,ds}};
@@ -1371,27 +1394,48 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
   if(probs.length)return{probs,notes};
   if(N>1&&T/N<q.minH*3600)probs.push(`To stay within ${q.avoidDark?'daylight and ':''}your ${q.maxH} h daily maximum, this trip needs ${N} driving days. That is about ${dur(T/N)} a day, less than your ${q.minH} h minimum.`);
   // balanced days, with overnight stops snapped to a good place near each day's end
-  const days=[],stops=[];pos=0;const rsc=q.ev?scAlong(rt):[];
+  const days=[],stops=[];pos=0;const rsc=q.ev?scAlong(rt):[],places=stopPlaces(rt,q);
   for(let i=0;i<N;i++){const st=startOf(pos,i),cap=capOf(pos,i,st);let end=i===N-1?T:pos+Math.min(cap,(T-pos)/(N-i));
-    if(i<N-1){const lo=end-45*60,hi=Math.min(end+10*60,pos+cap,T-1800);let pick=null;
-      if(q.ev){const c=rsc.filter(x=>x.pos>=lo&&x.pos<=hi&&(!q.avoidCrime||!((crimeAt(x.s.lon,x.s.lat)||{}).rate>=HIGH_CRIME)));if(c.length)pick=c.reduce((b,x)=>Math.abs(x.pos-end)<Math.abs(b.pos-end)?x:b)}
-      if(pick){end=pick.pos;stops.push({pos:end,type:'overnight',sc:pick.s,lat:pick.s.lat,lon:pick.s.lon,day:i})}
-      else{if(q.avoidCrime)end=calmPos(rt,end,lo,hi);const c=coordAt(rt,end);stops.push({pos:end,type:'overnight',lat:c.lat,lon:c.lon,day:i});if(q.ev)notes.push(`No Supercharger near the end of day ${i+1}; plan to charge overnight where you stay.`)}}
+    if(i<N-1){// end the day in a town (or at a Supercharger for an EV), never at a random point; later days must still fit the daily limit
+      const floor=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*.97),hi=Math.min(end+15*60,pos+cap,T-1800);
+      const near=(lo,score)=>{const c=places.filter(x=>x.pos>=lo&&x.pos<=hi);return c.length?c.reduce((b,x)=>score(x)<score(b)?x:b):null};
+      const sc0=x=>Math.abs(x.pos-end)/3600+(q.ev?(x.sc?0:.6):x.w)-(x.town?.pop>=2e4?.1:0);
+      let pick=near(Math.max(floor,end-90*60),sc0)||near(Math.max(floor,end-3*3600),sc0)||near(Math.max(floor,pos+cap*.4),sc0);
+      if(pick){end=pick.pos;stops.push({pos:end,type:'overnight',sc:pick.sc||null,town:pick.town||null,lat:pick.lat,lon:pick.lon,day:i});if(q.ev&&!pick.sc)notes.push(`No Supercharger near the end of day ${i+1}; plan to charge overnight where you stay in ${pick.town.name}.`)}
+      else{if(q.avoidCrime)end=calmPos(rt,end,Math.max(floor,end-45*60),hi);const c=coordAt(rt,end);stops.push({pos:end,type:'overnight',lat:c.lat,lon:c.lon,day:i,remote:true});
+        notes.push(`Day ${i+1} ends on a remote stretch with no town nearby${places.length?'':' (town data could not be loaded)'}. Book lodging ahead${q.ev?' that has EV charging':''}.`)}}
     days.push({i,p0:pos,p1:end,date:st.ds});pos=end}
   // charging stops for an electric vehicle (each day starts with a full charge)
-  if(q.ev)for(const d of days){let last=cd[idxAt(ct,d.p0)];const endKm=cd[idxAt(ct,d.p1)];
-    while(endKm-last>usable){const c=rsc.filter(x=>x.km>last+usable*.3&&x.km<=last+usable&&x.pos<d.p1-900&&(!q.avoidCrime||!((crimeAt(x.s.lon,x.s.lat)||{}).rate>=HIGH_CRIME)));
-      const c2=c.length?c:rsc.filter(x=>x.km>last+usable*.3&&x.km<=last+usable&&x.pos<d.p1-900);
-      if(!c2.length){const p=coordAt(rt,idxAt(cd,last)===0?0:ct[idxAt(cd,last)]);probs.push(`With a ${U.dist(q.range*1000)} range, no Supercharger is close enough to the route after ${C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(last*1000)+' into the trip'}. Try another route or a vehicle with more range.`);break}
-      const x=c2[c2.length-1];stops.push({pos:x.pos,type:'charge',sc:x.s,lat:x.s.lat,lon:x.s.lon,day:d.i});last=x.km}}
+  // Each day starts at about 90% (charged overnight) and each Supercharger stop charges to about 80%. Plan every hop to arrive with about 20% left,
+  // and only pick a charger when another one further on (or the day's end) can still be reached on the same charge, in case that charger is down.
+  const evTight=[],evNoBk=[],R0=q.range,calm=x=>!q.avoidCrime||!((crimeAt(x.s.lon,x.s.lat)||{}).rate>=HIGH_CRIME);
+  if(q.ev)for(const d of days){let last=cd[idxAt(ct,d.p0)],fresh=true;const endKm=cd[idxAt(ct,d.p1)];
+    for(let n=0;n<80;n++){const sp=fresh?.9:.8,hop=(sp-.2)*R0,reach=(sp-.07)*R0;if(endKm-last<=hop)break;
+      const inr=rsc.filter(x=>x.km>last+R0*.12&&x.km<=last+hop&&x.pos<d.p1-900),pool=inr.some(calm)?inr.filter(calm):inr;
+      const backupOf=x=>rsc.find(y=>y.km>x.km+3&&y.km<=last+reach&&y.pos<d.p1)||null,endOK=endKm<=last+reach;
+      let x=[...pool].reverse().find(x=>backupOf(x)||endOK),flag='';
+      if(!x&&pool.length){x=pool[pool.length-1];flag='nobackup'}
+      if(!x){const far=rsc.filter(y=>y.km>last+R0*.1&&y.km<=last+reach&&y.pos<d.p1-900);if(far.length){x=far[far.length-1];flag='tight'}}
+      if(!x){const p=coordAt(rt,ct[idxAt(cd,last)]);probs.push(`With a ${U.dist(R0*1000)} range, the next Supercharger after ${C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(last*1000)+' into the trip'} is too far to reach safely. Try another route or a vehicle with more range.`);break}
+      const bk=backupOf(x);stops.push({pos:x.pos,type:'charge',sc:x.s,lat:x.s.lat,lon:x.s.lon,day:d.i,backup:bk?{n:bk.s.n,km:bk.km-x.km}:null});
+      if(flag==='tight')evTight.push(`${x.s.n} (${U.dist((x.km-last)*1000)})`);if(flag==='nobackup')evNoBk.push(x.s.n);
+      last=x.km;fresh=false}}
+  const lst=a=>a.length>4?a.slice(0,4).join(', ')+` and ${a.length-4} more`:a.join(', ');
+  if(evTight.length)notes.push(`Long gaps between chargers: you’d reach ${lst(evTight)} with little range to spare. Charge fully before those stretches and drive gently.`);
+  if(evNoBk.length)notes.push(`No backup charger is in reach if ${evNoBk.length===1?'this one is':'any of these is'} out of service: ${lst(evNoBk)}. Check ${evNoBk.length===1?'its':'their'} status in your car before you set off.`);
   if(probs.length)return{probs,notes};
   // break stops: split the longest stretch of driving until the count (or a 3 h stretch) is reached
   const required=stops.length;let extra=q.stops==null?null:q.stops-required;
   if(extra!=null&&extra<0){extra=0;probs.push(`This trip needs at least ${required} stop${required===1?'':'s'} (${[N>1?`${N-1} overnight`:'',stops.some(s=>s.type==='charge')?`${stops.filter(s=>s.type==='charge').length} for charging`:''].filter(Boolean).join(' and ')}), but you asked for ${q.stops}.`)}
   const gaps=()=>{const g=[];days.forEach(d=>{const ps=[d.p0,...stops.filter(s=>s.day===d.i&&s.type!=='overnight').map(s=>s.pos).sort((a,b)=>a-b),d.p1];for(let k=0;k<ps.length-1;k++)g.push({a:ps[k],b:ps[k+1],day:d.i})});return g.sort((x,y)=>(y.b-y.a)-(x.b-x.a))};
-  let added=0;for(let n=0;n<40;n++){const g=gaps()[0];if(!g)break;if(extra==null?g.b-g.a<=3*3600:added>=extra)break;
+  // breaks go in a town, a highway service area or (for an EV) at a Supercharger, as near the middle of the longest stretch as possible
+  let added=0;const blocked=new Set();for(let n=0;n<60;n++){const g=gaps().find(g=>!blocked.has(g.a+':'+g.b));if(!g)break;if(extra==null?g.b-g.a<=3*3600:added>=extra)break;
     if(g.b-g.a<40*60){notes.push(`Only ${added} of the ${extra} extra stops fit; more would leave stretches under 20 minutes.`);break}
-    let p=(g.a+g.b)/2;if(q.avoidCrime)p=calmPos(rt,p,p-20*60,p+20*60);const c=coordAt(rt,p);stops.push({pos:p,type:'break',lat:c.lat,lon:c.lon,day:g.day});added++}
+    const mid=(g.a+g.b)/2,inG=m=>places.filter(x=>x.pos>=g.a+m&&x.pos<=g.b-m&&!stops.some(s=>Math.abs(s.pos-x.pos)<60));
+    const c=inG(35*60).length?inG(35*60):inG(20*60);
+    if(!c.length){blocked.add(g.a+':'+g.b);if(g.b-g.a>3*3600)notes.push(`A ${dur(g.b-g.a)} stretch on day ${g.day+1} has no town or service area for a break${places.length?'':' (town data could not be loaded)'}; stop at a rest area if you need one.`);continue}
+    const x=c.reduce((b,x)=>Math.abs(x.pos-mid)/3600+x.w<Math.abs(b.pos-mid)/3600+b.w?x:b);
+    stops.push({pos:x.pos,type:'break',sc:x.sc||null,town:x.town||null,lat:x.lat,lon:x.lon,day:g.day});added++}
   stops.sort((a,b)=>a.pos-b.pos);
   // timeline: when you pass each point along the route
   const segs=[];let si=0;
@@ -1459,6 +1503,7 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
     for(let j=1;j<40;j++){const c=rt.coords[Math.round(j*(rt.coords.length-1)/40)];let d=1e9;for(let k=0;k<b.length;k+=st)d=Math.min(d,Math.abs(b[k][1]-c[1])+Math.abs(b[k][0]-c[0]));if(d>fd){fd=d;far=c}}
     const town=far?await placeName(far[1],far[0]):'';rt.label=town?`${rt.label} through ${short(town).split(',')[0]}`:`${rt.label} (another way)`});
   say('Checking time zones and daylight…');await tzAlong(rts);
+  say('Finding towns and service areas along the way…');if(!await townsAlong(rts)){if(!q.ev){try{await loadSC();notes.push('Town data could not be loaded, so breaks and overnight stops use Supercharger sites, which usually have food and restrooms nearby.')}catch{notes.push('Town data could not be loaded, so some stops may not be in a town. Check each stop before you go.')}}else notes.push('Town data could not be loaded, so breaks and overnight stops use Supercharger sites.')}
   if(q.ev){say('Loading Supercharger locations…');try{await loadSC()}catch{return{probs:['Supercharger locations could not be loaded, so charging stops can’t be planned. Try again later.'],filled}}}
   say('Loading county crime data…');try{await getCounties()}catch{notes.push('County crime data could not be loaded, so crime was not considered.')}
   /* no leave date but an arrive-by date: leave as late as possible and still arrive by then */
@@ -1494,7 +1539,7 @@ async function finishPlan(base,pick,say,why){const {q,ok}=base,filled=base.fille
       if(cur!==best){shifted={from:best,to:cur};best=cur}}}
   if(shifted){const d=shifted.to.days[0].date!==shifted.from.days[0].date;notes.push(`${d?`Leaving ${fD(shifted.to.days[0].start,q.o.tz)} instead of ${fD(shifted.from.days[0].start,q.o.tz)}`:'Adjusted departure times'} to avoid forecast weather.`)}
   // stop names
-  say('Naming stops…');await pool(best.stops,3,async s=>{s.name=s.sc?`${s.sc.n} Supercharger`:(await placeName(s.lat,s.lon))||`${U.dist(cumOf(best.rt).cd[coordAt(best.rt,s.pos).k]*1000)} along the route`});
+  say('Naming stops…');await pool(best.stops,3,async s=>{s.name=s.sc?`${s.sc.n} Supercharger`:s.town?await townName(s.town):`Near ${(await placeName(s.lat,s.lon))||U.dist(cumOf(best.rt).cd[coordAt(best.rt,s.pos).k]*1000)+' along the route'}`});
   if(q.avoidCrime&&CNTY)best.stops.forEach(s=>{const cr=crimeAt(s.lon,s.lat);if(cr&&cr.rate>=HIGH_CRIME)notes.push(`${s.name} is in ${cr.name}, a high-crime county; no lower-crime spot was close enough.`)});
   if(q.leaveAuto)filled.unshift(`Leave on ${fD(best.days[0].start,best.days[0].tz)}, the latest day that still gets you there by ${fD(zonedToUtc(q.arrive+'T12:00',best.tzD),best.tzD)}`);
   if(q.arrive&&!q.leaveAuto){const sp=dayDiff(localDate(best.arrive,best.tzD),q.arrive);if(sp>0)notes.push(`You’ll arrive ${sp} day${sp>1?'s':''} before your arrive-by date, so you have room for rest days or a later start.`)}
@@ -1568,7 +1613,7 @@ function planResultHTML(res){const back='<button class="btn" type="button" data-
     const zs=d.tz!==d.tzE?' '+(fmt(d.start,d.tz,{timeZoneName:'short'}).split(' ').pop()):'',ze=d.tz!==d.tzE?' '+(fmt(d.end,d.tzE,{timeZoneName:'short'}).split(' ').pop()):'';
     return `<li><div class="pqdh"><b>Day ${i+1} · ${fD(d.start,d.tz)}</b><span>${dur(d.drive)} driving</span></div>
       <div>Leave ${nm(from?from.name:q.o.name)} at ${fT(d.start,d.tz)}${zs} → ${to?`${nm(to.name)} <span class="pqt">Overnight</span>`:nm(q.d.name)} by ${fT(d.end,d.tzE)}${ze}</div>
-      ${mid.length?`<div class="mute">${mid.map(s=>`${icon[s.type]}: ${nm(s.name)} (${BUFM[s.type]} min)`).join(' · ')}</div>`:''}
+      ${mid.length?`<div class="mute">${mid.map(s=>`${icon[s.type]}: ${nm(s.name)} (${BUFM[s.type]} min)${s.backup?` <span class="pqbk">backup: ${nm(s.backup.n)}, ${U.dist(s.backup.km*1000)} further</span>`:''}`).join(' · ')}</div>`:''}
       ${hz.length?`<div class="pqhz">${hz.slice(0,4).map(t=>esc(t)).join(' · ')}</div>`:''}</li>`}).join('')+'</ol>';
   if(ev.hz.length){const legsHint=ev.hist>.5?'These come from past years’ weather.':'After you use this plan, each affected leg suggests other routes and departure times.';
     h+=`<p class="pqwarn">Some stretches have hazards. ${legsHint}</p>`}
