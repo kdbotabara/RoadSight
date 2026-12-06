@@ -81,7 +81,17 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .add{border:1px dashed var(--line);background:transparent;border-radius:8px;padding:6px 12px;color:var(--mute);min-height:40px;margin:4px 0}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px;margin:6px 0}
 .lt{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
-.lt h2{margin:0;font-size:19px;line-height:1.2}
+.lt h2{margin:0;font-size:19px;line-height:1.2;flex:1 1 200px;cursor:pointer}
+.lt{align-items:center}.fold{flex:none;width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);display:grid;place-items:center;padding:0;color:var(--ink)}
+.fold svg{width:20px;height:20px;transition:transform .2s}.card.min .fold svg{transform:rotate(-90deg)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.card.min .full{display:none}.card:not(.min) .mini{display:none}.card.min{padding-bottom:12px}
+.mini{cursor:pointer;margin-top:8px;display:grid;gap:6px}.mini p{margin:0}
+.mrow{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}.mrow b{font-size:17px;white-space:nowrap}.mrow span{white-space:nowrap}
+.madv{display:flex;gap:8px;align-items:center;font-weight:600}.madv .dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--ok)}.madv.warn .dot{background:var(--sign)}.madv.bad .dot{background:var(--bad)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{font-size:13px;padding:2px 9px;border-radius:99px;background:var(--chip);border:1px solid var(--line);white-space:nowrap}
+.chip.c2{background:color-mix(in srgb,var(--sign) 25%,transparent);border-color:color-mix(in srgb,var(--sign) 60%,transparent)}.chip.c3{background:color-mix(in srgb,var(--bad) 15%,transparent);border-color:color-mix(in srgb,var(--bad) 45%,transparent);color:var(--bad)}
+.foldbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin:0 0 10px}.foldbar .mute{margin-right:auto}.foldbar .btn{min-height:40px;padding:6px 12px;font-size:14px}.foldbar .btn:disabled{opacity:.45;cursor:default}
 .badge{font-size:13px;font-weight:800;padding:3px 10px;border-radius:99px;white-space:nowrap}
 .b-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .b-warn{background:color-mix(in srgb,var(--sign) 30%,transparent);color:var(--warn)}
@@ -154,6 +164,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
   <section id="strip" aria-label="Itinerary">
     <div id="sharedBar" hidden></div>
     <p id="status" role="status"></p>
+    <div class="foldbar" id="foldbar"></div>
     <div id="itin"></div>
     <div id="tripsum"></div>
     <p class="mute" style="margin-top:18px">Routes: OpenStreetMap / OSRM (drive times assume normal traffic). Weather: Open-Meteo hourly forecasts, about 16 days ahead. Alerts: US National Weather Service (US only, active alerts). Live traffic incidents and closures: TomTom, with your own free key. Always check official road reports before you set off.</p>
@@ -259,19 +270,27 @@ function stopHTML(s,i,n){const role=i===0?'Origin':i===n-1?'Destination':'Stop '
   <div class="sbtn"><button class="ib" data-up="${i}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="ib" data-down="${i}" ${i===n-1?'disabled':''} aria-label="Move down">↓</button><button class="ib" data-del="${i}" ${n<=2?'disabled':''} aria-label="Remove">×</button></div></div>`}
 function legShell(i){const L=S.legs[i],a=S.stops[i],tz=a.tz||C.tz[key(a)];
   const tzl=tz?`Time at ${esc(short(a.name))} (${esc(tz.replace(/_/g,' '))})`:'Local time at departure point';
-  return `<div class="leg"><div class="card" id="leg${i}">
-   <div class="lt"><h2>Leg ${i+1} · ${esc(short(a.name)||'…')} → ${esc(short(S.stops[i+1].name)||'…')}</h2><span id="badge${i}"></span></div>
-   <div class="timing">
+  return `<div class="leg"><div class="card${L.min?' min':''}" id="leg${i}">
+   <div class="lt"><button class="fold" data-fold="${i}" aria-expanded="${!L.min}" aria-controls="full${i}" title="${L.min?'Show details':'Hide details'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr">${L.min?'Show':'Hide'} details for leg ${i+1}</span></button><h2 data-fold="${i}">Leg ${i+1} · ${esc(short(a.name)||'…')} → ${esc(short(S.stops[i+1].name)||'…')}</h2><span id="badge${i}"></span></div>
+   <div class="mini" id="mini${i}" data-fold="${i}"></div>
+   <div class="full" id="full${i}"><div class="timing">
     <div class="seg" role="group" aria-label="Start of leg ${i+1}"><button data-mode="depart" data-leg="${i}" aria-pressed="${L.mode==='depart'}">Depart at</button><button data-mode="continue" data-leg="${i}" aria-pressed="${L.mode==='continue'}" ${i===0?'disabled title="The first leg needs a departure time"':''}>Continue on arrival</button></div>
     ${L.mode==='depart'?`<input type="datetime-local" data-dt="${i}" value="${esc(L.dt)}" aria-label="Departure date and time"><span class="tz">${tzl}</span>`
       :`<label class="tz">after a stop of <input type="number" min="0" max="1440" step="5" data-buf="${i}" value="${+L.buf||0}"> min</label>`}
-   </div><div id="body${i}"><p class="mute">Choose both ends of this leg to see its forecast.</p></div></div>
+   </div><div id="body${i}"><p class="mute">Choose both ends of this leg to see its forecast.</p></div></div></div>
    <button class="add" data-add="${i+1}">+ Add a stop here</button></div>`}
 const short=n=>(n||'').split(',').slice(0,2).join(',');
 const key=s=>s.lat!=null?s.lat.toFixed(4)+','+s.lon.toFixed(4):'';
 function renderItin(){const n=S.stops.length;let h='';
   S.stops.forEach((s,i)=>{h+=stopHTML(s,i,n);if(i<n-1)h+=legShell(i)});
-  $('#itin').innerHTML=h;R.forEach((r,i)=>r&&renderLeg(i));renderTrip()}
+  $('#itin').innerHTML=h;S.legs.forEach((_,i)=>renderLeg(i));renderTrip();renderFoldBar()}
+function renderFoldBar(){const n=S.legs.length,m=S.legs.filter(L=>L.min).length;
+  $('#foldbar').innerHTML=n>1?`<span class="mute">${n} legs${m?` · ${m} collapsed`:''}</span><button class="btn" data-foldall="1" ${m===n?'disabled':''}>Collapse all</button><button class="btn" data-foldall="0" ${m===0?'disabled':''}>Expand all</button>`:''}
+function setFold(i,min){const L=S.legs[i],c=$('#leg'+i);if(!L||!c)return;L.min=min;c.classList.toggle('min',min);
+  const b=c.querySelector('.fold');b.setAttribute('aria-expanded',!min);b.title=min?'Show details':'Hide details';b.querySelector('.sr').textContent=`${min?'Show':'Hide'} details for leg ${i+1}`}
+$('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]');if(!f||e.target.closest('a,input,select'))return;const i=+f.dataset.fold;
+  setFold(i,!S.legs[i].min);save();renderFoldBar();if(!S.legs[i].min&&f.classList.contains('mini'))$('#leg'+i).querySelector('.fold').focus()});
+$('#foldbar').addEventListener('click',e=>{const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
 
 /* autocomplete */
 let acT,acList=[],acSel=-1,acAbort=null;
@@ -444,6 +463,7 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   if(worst.length&&!why)why=Object.entries(worst.slice(0,3).reduce((m,g)=>{const w=where(g);(m[w]=m[w]||[]).push(g.t.toLowerCase());return m},{})).map(([w,ts])=>`${ts.join(' and ')} ${w}`).join('; ').replace(/^./,c=>c.toUpperCase())+'.'+
     (best?` ${best.kind==='time'?'Changing when you drive':'A different road'} avoids most of it.`:(A&&!A.none&&!A.busy&&!v?' No nearby road or departure time within 12 hours clearly avoids it.':''));
   else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':'An official weather alert covers part of your route (see below).';
+  r.adv={cls,head};
   let h=`<div class="adv ${cls}"><div class="vh"><span class="dot"></span><b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}`;
   const opts=altHTML(i,r,best&&best.kind==='time');if(opts)h+=`<h4>Your options</h4>${opts}`;
   // on-the-road tips
@@ -560,10 +580,10 @@ function legStatus(r){let mx=0;r.samples.forEach(p=>p.haz.forEach(h=>mx=Math.max
 function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);(C.alerts[k]||[]).forEach(a=>{if(seen[a.id])return;
   const on=Date.parse(a.onset||a.effective),end=Date.parse(a.ends||a.expires);if(isFinite(end)&&end<r.start)return;if(isFinite(on)&&on>r.arr)return;seen[a.id]=1;out.push(a)})});
   const rank={Extreme:0,Severe:1,Moderate:2,Minor:3};return out.sort((a,b)=>(rank[a.severity]??4)-(rank[b.severity]??4))}
-function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1];
-  if(!r||a.lat==null||b.lat==null){el.innerHTML='<p class="mute">Choose both ends of this leg to see its forecast.</p>';$('#badge'+i).innerHTML='';return}
-  if(r.err){el.innerHTML='<p class="err">No driving route found between these points yet. Check the places, or wait for routing to finish.</p>';return}
-  if(!isFinite(r.start)){el.innerHTML='<p class="err">Set a departure date and time for this leg.</p>';return}
+function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
+  if(!r||a.lat==null||b.lat==null){msg('Choose both ends of this leg to see its forecast.','mute');$('#badge'+i).innerHTML='';return}
+  if(r.err){msg('No driving route found between these points yet. Check the places, or wait for routing to finish.','err');return}
+  if(!isFinite(r.start)){msg('Set a departure date and time for this leg.','err');return}
   const tzA=a.tz,tzB=b.tz,[bc,bt]=legStatus(r);$('#badge'+i).innerHTML=`<span class="badge ${bc}">${bt}</span>`;
   let h='';
   if(r.gap!=null&&r.gap<0)h+=`<p class="err">This departure is ${dur(-r.gap/1000)} before you arrive from the previous leg. Pick a later time, or choose “Continue on arrival”.</p>`;
@@ -610,7 +630,18 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
       :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
   const legStates=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
   const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travel_mode=driving`;
-  h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:grp(r.samples),rel,al,rush,hol,legStates,nm}));
+  const hzAll=grp(r.samples);h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:hzAll,rel,al,rush,hol,legStates,nm}));
+  // collapsed view: only what matters at a glance
+  const temps=r.samples.map(p=>p.w&&!p.w.out?p.w.temp:null).filter(t=>t!=null),chips=[];
+  if(temps.length){const lo=Math.min(...temps),hi=Math.max(...temps);chips.push(`<span class="chip">${U.temp(lo)}${Math.round(lo)!==Math.round(hi)?' to '+U.temp(hi):''}</span>`)}
+  hzAll.filter(g=>g.s>=2).forEach(g=>chips.push(`<span class="chip c${g.s}">${esc(g.t)}</span>`));
+  al.filter(q=>/Extreme|Severe/.test(q.severity)).slice(0,2).forEach(q=>chips.push(`<span class="chip c3">${esc(q.event)}</span>`));
+  const cl=rel.filter(q=>q.iconCategory===8).length,oi=rel.length-cl;if(cl)chips.push(`<span class="chip c3">${cl} road closure${cl>1?'s':''}</span>`);if(oi)chips.push(`<span class="chip c2">${oi} incident${oi>1?'s':''}</span>`);
+  if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
+  if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
+  const ad=r.adv||{cls:'ok',head:'Good to go'};
+  mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
+    <div class="madv ${ad.cls}"><span class="dot"></span>${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
   h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${legStates.map(st=>`<a href="${esc(DOT[st]||'https://www.fhwa.dot.gov/trafficinfo/')}" target="_blank" rel="noopener">${esc(st)} road report</a>`).join('')}${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
   el.innerHTML=h}
 function renderTrip(){const ok=R.filter(r=>r&&!r.err&&isFinite(r.start));if(ok.length<1||ok.length!==S.legs.length){$('#tripsum').innerHTML='';return}
