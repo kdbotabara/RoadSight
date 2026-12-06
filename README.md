@@ -7,7 +7,7 @@ A single-page road trip planner that runs entirely in your browser. Add an origi
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
 - **Itinerary:** origin, stops and destination with search, reordering and time zones. Legs can be collapsed to a one-glance summary. Each leg either departs at a set time or continues on arrival after an optional stop.
 - **Weather along each leg:** hourly forecasts at about a dozen points, timed to when you'll pass them (up to about 16 days ahead).
-- **Historical averages for trips further out:** past the forecast range, each leg shows the typical conditions for those dates and times of day over the past 10 years. It is clearly labeled as informational only, because actual conditions may differ.
+- **Historical averages for trips further out:** past the forecast range, each leg shows how often snow, rain, ice and wind occurred on the same dates (±3 days) over the past 10 years, including the chance of meeting snow anywhere along the leg. It is clearly labeled as informational only, because actual conditions may differ.
 - **Road conditions by road:** each highway on the leg, with forecast hazards such as snow, ice, fog, wind, storms and heat. With a free TomTom key, reported closures, crashes and roadworks are added.
 - **Advice panel:** a recommendation for each leg (go, delay, leave earlier, take another route or postpone), hazard-specific driving tips, breaks and a pre-trip checklist.
 - **Safer options:** alternate routes and departure times that avoid hazardous stretches, with one-click switching.
@@ -49,6 +49,6 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 - Forecast hazards are estimates from model forecasts. Always check official state road reports (linked in each leg) before you set off.
 - Historical averages describe what was typical in past years. They are not a forecast and may not match the conditions on your trip.
 - Crime figures are county-wide averages from older FBI data. They are not a measure of neighborhood safety.
-- The free public services used here have fair-use limits and may occasionally be slow or unavailable.
+- The free public services used here have fair-use limits and may occasionally be slow or unavailable. If weather can't be loaded (for example, the weather service's daily limit was reached), the affected legs are marked **No weather data**, not clear.
 
 This project is not affiliated with Tesla, the FBI, the National Weather Service or any data provider.
