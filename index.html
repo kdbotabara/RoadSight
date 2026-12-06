@@ -96,6 +96,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .b-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .b-warn{background:color-mix(in srgb,var(--sign) 30%,transparent);color:var(--warn)}
 .b-bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.svw{border:2px solid var(--bad);border-left-width:8px;border-radius:10px;padding:10px 12px;margin:0 0 12px;background:color-mix(in srgb,var(--bad) 9%,var(--paper))}
+.svh{display:flex;gap:8px;align-items:center;color:var(--bad);font-size:16px}.svh svg{width:22px;height:22px;flex:none}
+.svw ul{margin:6px 0;padding-left:20px}.svw li{margin:4px 0}.svw p{margin:6px 0;font-size:14px}.svw .add{margin:2px 0 0}
+.sev-s{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:var(--bad);border-radius:4px;padding:1px 5px;margin-left:4px;vertical-align:1px}
+.sevctl .crr i{border-radius:3px}
 .b-na{background:var(--chip);color:var(--mute);border:1px dashed var(--mute)}.adv.na{border-left-color:var(--mute);border-left-style:dashed;background:var(--chip)}.adv.na .dot,.madv.na .dot{background:var(--mute)}.cell.err{border-style:dashed}.cell.err .mute{color:var(--bad)}
 .timing{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
 .timing .seg{border-color:var(--line)}
@@ -348,7 +353,7 @@ let chT;function changed(){save();clearTimeout(chT);chT=setTimeout(async()=>{com
   const all=R.flatMap(r=>r&&r.samples?r.samples:[]);let more=false;
   if(all.some(p=>p.eta<=fcEnd()&&!wxFresh(p.k))){WXERR=await fetchWx(all);more=true;compute()}
   if(climNeeded().length){await fetchClim();more=true}
-  if(more){compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap()}findAltsSoon()},250)}
+  if(more){compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap()}sevAutoCheck();findAltsSoon()},250)}
 
 /* ---------- planning ---------- */
 let planSeq=0;
@@ -372,9 +377,10 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
     status('Checking weather alerts and places…');
-    await Promise.all([fetchAlerts(seq),fetchNames(seq),fetchTraffic(seq),fetchFires(),fetchAgencies()]);
+    await Promise.all([fetchAlerts(seq),fetchNames(seq),fetchTraffic(seq),fetchFires(),fetchAgencies(),fetchSevere()]);
+    await sevPrepare();
     if(seq!==planSeq)return;
-    compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
+    compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();sevAutoCheck();
     await findAlts();if(seq!==planSeq)return;
     status(WXERR||CLIMERR?'Some weather could not be loaded: '+(WXERR||CLIMERR)+'. Legs without weather are marked; try again later.':'Updated '+fmt(Date.now(),null,{hour:'numeric',minute:'2-digit'})+'. Forecasts change; check again close to departure.');
   }catch(e){status('Something went wrong: '+e.message+'. Check your connection and try again.');}}
@@ -729,19 +735,21 @@ function stateOf(s){if(s.cc!=='US'&&!/United States/.test(s.name||''))return nul
   for(const x of parts){if(DOT[x]||Object.values(US_ST).includes(x))return x;const m=/^([A-Z]{2})(\s+\d{5})?$/.exec(x);if(m&&US_ST[m[1]])return US_ST[m[1]]}return null}
 function legStatus(r){let mx=0;r.samples.forEach(p=>p.haz.forEach(h=>mx=Math.max(mx,h.s)));
   const al=legAlerts(r);if(al.some(a=>/Extreme|Severe/.test(a.severity)))mx=Math.max(mx,3);else if(al.length)mx=Math.max(mx,2);legIncidents(r).forEach(x=>mx=Math.max(mx,incSev(x)));if(fireRisk(r,8).length)mx=Math.max(mx,2);
+  if(legSevere(r).length)return['b-bad','Severe weather alert'];
   if(r.legP&&(r.legP.snow>=.35||r.legP.ice>=.15))mx=Math.max(mx,2);
   if(r.miss&&mx<2)return['b-na',r.miss===r.samples.length?'No weather data':'Weather incomplete'];
   if(r.hist&&r.samples.every(p=>p.w?.clim)&&!al.length)return mx>=2?['b-warn','Typically: caution']:['b-ok','Typically fine'];
   return mx>=3?['b-bad','Hazardous']:mx>=2?['b-warn','Use caution']:['b-ok','Good to go']}
 function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);(C.alerts[k]||[]).forEach(a=>{if(seen[a.id])return;
   const on=Date.parse(a.onset||a.effective),end=Date.parse(a.ends||a.expires);if(isFinite(end)&&end<r.start)return;if(isFinite(on)&&on>r.arr)return;seen[a.id]=1;out.push(a)})});
+  sevHits(r).forEach(h=>{if(!seen[h.id]){seen[h.id]=1;out.push(h.a)}});
   const rank={Extreme:0,Severe:1,Moderate:2,Minor:3};return out.sort((a,b)=>(rank[a.severity]??4)-(rank[b.severity]??4))}
 function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
   if(!r||a.lat==null||b.lat==null){msg('Choose both ends of this leg to see its forecast.','mute');$('#badge'+i).innerHTML='';return}
   if(r.err){msg('No driving route found between these points yet. Check the places, or wait for routing to finish.','err');return}
   if(!isFinite(r.start)){msg('Set a departure date and time for this leg.','err');return}
   const tzA=a.tz,tzB=b.tz,[bc,bt]=legStatus(r);$('#badge'+i).innerHTML=`<span class="badge ${bc}">${bt}</span>`;
-  let h='';
+  let h=sevBanner(i,r,tzA);
   if(r.gap!=null&&r.gap<0)h+=`<p class="err">This departure is ${dur(-r.gap/1000)} before you arrive from the previous leg. Pick a later time, or choose “Continue on arrival”.</p>`;
   else if(r.gap!=null)h+=`<p class="mute">Time at ${esc(short(a.name))} before this leg: ${dur(r.gap/1000)}.</p>`;
   h+=`<div class="facts"><div><span>Depart</span><b title="${esc(fDT(r.start,tzA))}">${fT(r.start,tzA)}</b><span>${fD(r.start,tzA)}</span></div>
@@ -796,14 +804,13 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   const temps=r.samples.map(p=>p.w&&!p.w.out?p.w.temp:null).filter(t=>t!=null),chips=[];
   if(temps.length){const lo=Math.min(...temps),hi=Math.max(...temps);chips.push(`<span class="chip">${U.temp(lo)}${Math.round(lo)!==Math.round(hi)?' to '+U.temp(hi):''}</span>`)}
   hzAll.filter(g=>g.s>=2).forEach(g=>chips.push(`<span class="chip c${g.s}">${esc(g.t)}</span>`));
-  al.filter(q=>/Extreme|Severe/.test(q.severity)).slice(0,2).forEach(q=>chips.push(`<span class="chip c3">${esc(q.event)}</span>`));
   const cl=rel.filter(q=>q.iconCategory===8).length,oi=rel.length-cl;if(cl)chips.push(`<span class="chip c3">${cl} road closure${cl>1?'s':''}</span>`);if(oi)chips.push(`<span class="chip c2">${oi} incident${oi>1?'s':''}</span>`);
   fireRisk(r,16).slice(0,2).forEach(f=>chips.push(`<span class="chip c${f.off<=8?3:2}">${esc(f.name)} Fire nearby</span>`));
   if(r.miss)chips.push('<span class="chip">Weather didn’t load</span>');else if(r.hist)chips.push('<span class="chip hchip">Historical averages, not a forecast</span>');else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
   if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
   const ad=r.adv||{cls:'ok',head:'Good to go'};
   mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
-    <div class="madv ${ad.cls}"><span class="dot"></span>${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
+    ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}"><span class="dot"></span>${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
   h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
   el.innerHTML=h}
 function renderTrip(){const ok=R.filter(r=>r&&!r.err&&isFinite(r.start));if(ok.length<1||ok.length!==S.legs.length){$('#tripsum').innerHTML='';return}
@@ -820,7 +827,7 @@ function useTiles(n){if(tl)map.removeLayer(tl);if(n>=TILES.length)return;let bad
   tl=L.tileLayer(TILES[n][0],{maxZoom:17,attribution:TILES[n][1]}).addTo(map);
   tl.on('tileload',()=>good++);tl.on('tileerror',()=>{if(++bad>=4&&!good)useTiles(n+1)});}
 function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (could not load the map library).';return}
-  if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);fxInit();crimeInit()}
+  if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);fxInit();sevInit();crimeInit()}
   layer.clearLayers();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
   R.forEach((r,i)=>{const A=r&&ALT[r.altKey];(A?.routes||[]).forEach((o,k)=>{const on=altShow===i+':'+k;
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
@@ -836,7 +843,7 @@ function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (cou
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
     L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).addTo(layer)});
   const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
-  setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC()}
+  setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev()}
 const INC_ICON=c=>c===8?'closed':[7,9].includes(c)?'works':[5,11,2,4,10].includes(c)?'wx':c===6?'jam':'acc';
 const INC_SVG={closed:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#c0261b" stroke="#fff" stroke-width="2"/><rect x="6.5" y="10.5" width="13" height="5" rx="1" fill="#fff"/></svg>',
  works:'<svg viewBox="0 0 26 26"><path d="M13 2 25 23H1Z" fill="#f28c00" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 17h9M10.5 12.5h5" stroke="#fff" stroke-width="2"/></svg>',
@@ -869,9 +876,7 @@ async function setCrime(on){crimeOn=on;store.set('rt.crime',on);renderCrimeCtl()
   if(!on){if(crimeLayer)map.removeLayer(crimeLayer);return}
   if(crimeLayer){crimeLayer.addTo(map);return}
   if(crimeLoading)return;crimeLoading=true;renderCrimeCtl('Loading county map…');
-  try{if(!window.topojson)await loadScript('https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js');
-    const topo=await getJSON('https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json',{},45000);
-    const gj=topojson.feature(topo,topo.objects.counties);
+  try{const {gj}=await getCounties();
     crimeLayer=L.geoJSON(gj,{pane:'crime',renderer:L.canvas({pane:'crime',padding:.5}),
       style:f=>{const v=CRIME[f.id];return{stroke:false,fillColor:'#c81414',fillOpacity:crOp(v)}},
       onEachFeature:(f,l)=>{const v=CRIME[f.id],nm=`${f.properties.name} County, ${ST_FIPS[String(f.id).slice(0,2)]||''}`;
@@ -879,6 +884,88 @@ async function setCrime(on){crimeOn=on;store.set('rt.crime',on);renderCrimeCtl()
     if(crimeOn)crimeLayer.addTo(map);renderCrimeCtl()}
   catch(e){crimeOn=false;store.set('rt.crime',false);renderCrimeCtl('Could not load the county map. Check your connection and try again.')}
   finally{crimeLoading=false}}
+
+/* ---------- severe weather alerts overlay ----------
+   Active National Weather Service alerts rated Severe or Extreme, nationwide, refreshed every 10 minutes.
+   Storm-based warnings carry their own polygon. County-based alerts use county outlines (us-atlas).
+   Zone-based alerts are drawn by county until the exact forecast-zone outline is loaded, which is
+   done only for alerts whose counties your route crosses. */
+let sevOn=store.get('rt.sev',false),SEV=null,sevT=0,sevErr='',sevLoading=false,sevCtl=null,sevLayer=null,sevRend=null,sevVer=0;const sevAuto=new Set(),ZG={};
+let CNTY=null,cntyP=null;
+const gbb=g=>{const a=[1e9,1e9,-1e9,-1e9],P=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+  P.forEach(q=>(q[0]||[]).forEach(([x,y])=>{if(x<a[0])a[0]=x;if(y<a[1])a[1]=y;if(x>a[2])a[2]=x;if(y>a[3])a[3]=y}));return a};
+function pip(x,y,g,bb){if(bb&&(x<bb[0]||x>bb[2]||y<bb[1]||y>bb[3]))return false;const P=g.type==='Polygon'?[g.coordinates]:g.coordinates;
+  for(const q of P){let ins=false;for(const ring of q)for(let i=0,j=ring.length-1;i<ring.length;j=i++){const xi=ring[i][0],yi=ring[i][1],xj=ring[j][0],yj=ring[j][1];
+      if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)ins=!ins}if(ins)return true}return false}
+function getCounties(){if(CNTY)return Promise.resolve(CNTY);
+  if(!cntyP)cntyP=(async()=>{if(!window.topojson)await loadScript('https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js');
+    const topo=await getJSON('https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json',{},45000),gj=topojson.feature(topo,topo.objects.counties);
+    const by={};gj.features.forEach(f=>{f.bb=gbb(f.geometry);by[String(f.id)]=f});return CNTY={gj,by}})().catch(e=>{cntyP=null;throw e});
+  return cntyP}
+const AJ={headers:{Accept:'application/geo+json'}};
+async function fetchSevere(force){if(!force&&SEV&&Date.now()-sevT<6e5)return;
+  if(!R.some(r=>r&&r.samples?.some(isUS))&&!sevOn)return;
+  try{const j=await getJSON('https://api.weather.gov/alerts/active?status=actual&severity=Severe,Extreme',AJ,30000);
+    const old=Object.fromEntries((SEV||[]).map(a=>[a.id,a]));
+    SEV=(j.features||[]).map(f=>{const p=f.properties||{},g=f.geometry&&/Polygon/.test(f.geometry.type)?f.geometry:null;
+      return{id:p.id,p,geom:g,bb:g?gbb(g):null,same:(p.geocode?.SAME||[]).map(x=>String(x).slice(-5)),ugc:p.geocode?.UGC||[],zones:p.affectedZones||[],zg:old[p.id]?.zg}}).filter(a=>a.id);
+    sevT=Date.now();sevErr=''}catch(e){sevErr='Could not load severe weather alerts from the National Weather Service. Try again later.'}}
+const sevShapes=a=>a.geom?[{g:a.geom,bb:a.bb}]:a.zg?a.zg:CNTY?a.same.map(id=>CNTY.by[id]).filter(Boolean).map(f=>({g:f.geometry,bb:f.bb})):[];
+const sevExact=a=>!!(a.geom||a.zg||(a.ugc[0]&&a.ugc[0][2]==='C'));
+function routeIn(r,sh){const c=r.coords,st=Math.max(1,Math.floor(c.length/1500));for(let k=0;k<c.length;k+=st)if(sh.some(s=>pip(c[k][0],c[k][1],s.g,s.bb)))return true;return false}
+async function sevPrepare(){if(!SEV)return;
+  if(SEV.some(a=>!a.geom))try{await getCounties()}catch{}
+  const near=SEV.filter(a=>!a.geom&&!a.zg&&a.ugc.some(u=>u[2]==='Z')&&R.some(r=>r&&r.coords&&routeIn(r,sevShapes(a))));
+  await pool(near,2,async a=>{const out=[];
+    await pool(a.zones.slice(0,30),3,async u=>{if(!(u in ZG)){try{const j=await getJSON(u,AJ,30000);ZG[u]=j.geometry&&/Polygon/.test(j.geometry.type)?{g:j.geometry,bb:gbb(j.geometry)}:null}catch{}}if(ZG[u])out.push(ZG[u])});
+    if(out.length)a.zg=out});
+  sevVer++}
+/* where and when a leg is inside an alert area, using the full route line */
+function sevHits(r){if(!SEV||!r||!r.coords||!r.rk||!C.route[r.rk]||!isFinite(r.start))return[];const vk=sevVer+':'+sevT;if(r._sevK===vk)return r._sev;
+  const c=r.coords,n=c.length,st=Math.max(1,Math.floor(n/1500)),{ct}=routeCum(r.rk),out=[];
+  SEV.forEach(a=>{if(!sevExact(a))return;const sh=sevShapes(a);if(!sh.length)return;
+    const on=Date.parse(a.p.onset||a.p.effective),end=Date.parse(a.p.ends||a.p.expires);let t0=null,t1=null;
+    for(let k=0;k<n;k+=st){if(!sh.some(s=>pip(c[k][0],c[k][1],s.g,s.bb)))continue;const t=r.start+ct[k]*1000;
+      if((isFinite(end)&&t>end)||(isFinite(on)&&t<on))continue;if(t0==null)t0=t;t1=t}
+    if(t0!=null)out.push({a:a.p,id:a.id,t0,t1})});
+  r._sevK=vk;r._sev=out;return out}
+function legSevere(r){if(!r||!r.samples)return[];const m=new Map();sevHits(r).forEach(h=>m.set(h.id,h));
+  r.samples.forEach(p=>(C.alerts[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||[]).forEach(a=>{if(!/Extreme|Severe/.test(a.severity))return;
+    const on=Date.parse(a.onset||a.effective),end=Date.parse(a.ends||a.expires);if((isFinite(end)&&p.eta>end)||(isFinite(on)&&p.eta<on))return;
+    const h=m.get(a.id);if(!h)m.set(a.id,{a,id:a.id,t0:p.eta,t1:p.eta});else{h.t0=Math.min(h.t0,p.eta);h.t1=Math.max(h.t1,p.eta)}}));
+  return[...m.values()].sort((x,y)=>(x.a.severity==='Extreme'?0:1)-(y.a.severity==='Extreme'?0:1)||x.t0-y.t0)}
+const WARN_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 23 21H1Z" fill="currentColor"/><path d="M12 9v5.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.8" r="1.4" fill="#fff"/></svg>';
+function sevBanner(i,r,tz,compact){const L=legSevere(r);if(!L.length)return'';
+  const near=t=>{const p=r.samples.reduce((b,q)=>Math.abs(q.eta-t)<Math.abs(b.eta-t)?q:b);return C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(p.km)+' in'};
+  const li=h=>{const e=Date.parse(h.a.ends||h.a.expires);
+    return `<li><b>${esc(h.a.event)}</b><span class="sev-s">${esc(h.a.severity)}</span>${compact?'':`<br>You’re in the alert area ${h.t1-h.t0>6e4?`from ${fT(h.t0,tz)} to ${fT(h.t1,tz)}`:`around ${fT(h.t0,tz)}`} near ${esc(near(h.t0))}${isFinite(e)?`. In effect until ${esc(fDT(e,tz))}`:''}.`}</li>`};
+  return `<div class="svw" role="alert"><div class="svh">${WARN_SVG}<b>Severe weather ${L.length>1?'alerts':'alert'} on this leg</b></div><ul>${L.map(li).join('')}</ul>${compact?'':'<p>Read the full alert under Official weather alerts below and follow its instructions. Consider delaying this leg or choosing another route.</p>'}<button class="add" data-svshow="${i}">Show on map</button></div>`}
+const sevCol=e=>/Tornado|Hurricane|Extreme/.test(e)?'#a3125a':/Warning/.test(e)?'#d7263d':/Watch/.test(e)?'#e07b00':'#7b3fa0';
+function drawSev(){if(!sevLayer)return;sevLayer.clearLayers();renderSevCtl();if(!sevOn||!SEV)return;
+  const hit=new Set(R.flatMap(r=>r&&r.coords?legSevere(r).map(h=>h.id):[]));
+  SEV.forEach(a=>{const sh=sevShapes(a);if(!sh.length)return;const on=hit.has(a.id),col=sevCol(a.p.event),e=Date.parse(a.p.ends||a.p.expires);
+    L.geoJSON({type:'FeatureCollection',features:sh.map(s=>({type:'Feature',geometry:s.g,properties:{}}))},{pane:'sev',renderer:sevRend,interactive:true,
+      style:{color:col,weight:on?3:1,opacity:on?1:.75,fillColor:col,fillOpacity:on?.38:.18}})
+     .bindTooltip(`<b>${esc(a.p.event)}</b> · ${esc(a.p.severity)}${on?' · <b>on your route</b>':''}<br>${esc((a.p.areaDesc||'').slice(0,160))}${isFinite(e)?'<br>Until '+esc(fDT(e)):''}`,{sticky:true}).addTo(sevLayer)})}
+function sevInit(){map.createPane('sev').style.zIndex=380;sevRend=L.canvas({pane:'sev',padding:.5});sevLayer=L.layerGroup().addTo(map);
+  const C4=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl sevctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
+    d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSev(!sevOn)});return d}});
+  sevCtl=new C4().addTo(map);renderSevCtl();if(sevOn)setSev(true)}
+function renderSevCtl(){if(!sevCtl)return;const d=sevCtl.getContainer(),n=new Set(R.flatMap(r=>r&&r.coords?legSevere(r).map(h=>h.id):[])).size;
+  const sw=(c,t)=>`<span class="crr"><i style="background:${c};opacity:.8"></i>${t}</span>`;
+  d.innerHTML=`<button class="tgb" aria-pressed="${sevOn}"><span class="tg"></span>Severe weather alerts${n?` <span class="sev-s">${n} on route</span>`:''}</button>`+(sevOn?`<div class="crkey">${sevLoading?'<p>Loading alerts…</p>':sevErr&&!SEV?`<p>${esc(sevErr)}</p>`:
+    `<p style="margin:0 0 6px">${SEV?SEV.length:0} severe or extreme alert${SEV?.length===1?'':'s'} active in the US${n?`, <b>${n} on your route</b>`:''}.</p>${sw('#a3125a','Tornado, hurricane, extreme')}${sw('#d7263d','Warning')}${sw('#e07b00','Watch')}${sw('#7b3fa0','Other')}
+     <small>From the National Weather Service, refreshed every 10 minutes. Zone-based alerts away from your route are drawn by county, so they can look larger than they are. <a href="https://www.weather.gov/" target="_blank" rel="noopener">weather.gov</a></small>`}</div>`:'')}
+async function setSev(on){sevOn=on;store.set('rt.sev',on);renderSevCtl();
+  if(on&&(!SEV||Date.now()-sevT>6e5)){sevLoading=true;renderSevCtl();await fetchSevere(true);await sevPrepare();sevLoading=false;R.forEach((r,i)=>r&&renderLeg(i))}
+  drawSev()}
+/* the route enters a severe alert area: turn the overlay on, once per new alert */
+function sevAutoCheck(){const ids=R.flatMap(r=>r&&r.coords?legSevere(r).map(h=>h.id):[]),fresh=ids.filter(id=>!sevAuto.has(id));
+  fresh.forEach(id=>sevAuto.add(id));if(fresh.length&&!sevOn)setSev(true);else renderSevCtl()}
+function sevShow(i){const r=R[i];if(!r||!map)return;const ids=new Set(legSevere(r).map(h=>h.id));if(!sevOn)setSev(true);
+  const b=L.latLngBounds(r.coords.map(c=>[c[1],c[0]]));(SEV||[]).filter(a=>ids.has(a.id)).forEach(a=>sevShapes(a).forEach(s=>{const x=s.bb||gbb(s.g);if(x[2]-x[0]<12)b.extend([[x[1],x[0]],[x[3],x[2]]])}));
+  map.fitBounds(b,{padding:[30,30],maxZoom:10});$('#map').scrollIntoView({behavior:'smooth',block:'center'})}
+setInterval(async()=>{if(!R.some(r=>r&&r.coords)&&!sevOn)return;await fetchSevere(true);await sevPrepare();R.forEach((r,i)=>r&&renderLeg(i));drawSev();sevAutoCheck()},6e5);
 
 /* ---------- Tesla Superchargers near the route ----------
    Site list from supercharge.info (community-maintained, all Supercharger sites worldwide),
@@ -1051,6 +1138,7 @@ $('#resetBtn').addEventListener('click',()=>{S=blank();R=[];save();renderItin();
 const openKey=()=>{$('#keyIn').value=tomKey;$('#keyDlg').showModal()};
 $('#keyBtn').addEventListener('click',openKey);
 $('#itin').addEventListener('click',e=>{if(e.target.dataset.key)openKey();const d=e.target.closest('button')?.dataset;if(!d)return;
+  if(d.svshow!=null){sevShow(+d.svshow);return}
   if(d.retry){WXERR=CLIMERR=null;Object.keys(C.clim).forEach(k=>{if(C.clim[k]===null)delete C.clim[k]});plan();return}
   if(d.usealt){const [i,k]=d.usealt.split(':').map(Number),r=R[i],o=ALT[r?.altKey]?.routes?.[k];if(!o)return;
     S.legs[i].via={lat:o.via.lat,lon:o.via.lon,label:o.label,for:key(S.stops[i])+'>'+key(S.stops[i+1])};altShow=null;save();plan()}

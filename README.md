@@ -14,9 +14,11 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Advice panel:** a recommendation for each leg (go, delay, leave earlier, take another route or postpone), hazard-specific driving tips, breaks and a pre-trip checklist.
 - **Safer options:** alternate routes and departure times that avoid hazardous stretches, with one-click switching.
 - **Official alerts:** active US National Weather Service warnings along the route.
+- **Severe weather alert overlay (toggle):** areas under Severe or Extreme National Weather Service alerts, drawn on the map. If a leg passes through one while it's in effect, the overlay turns on by itself and the leg shows a red warning with the alert, when you're in the area and how long it lasts.
 - **Wildfires near the route:** current fires within 25 miles, with size, containment and distance, from the National Interagency Fire Center. They are also marked on the map.
 - **Official sources:** the agencies covering each leg, emergency services first. That means each county's sheriff, fire and emergency management, then state patrol and road reports, then National Weather Service forecast offices, with links to their pages and social accounts.
 - **Map overlays:**
+  - Severe weather alert areas (toggle).
   - Animated weather on the road (rain, snow, sleet, ice, fog, wind, lightning and heat haze).
   - Reported incidents.
   - Suggested alternate routes.
