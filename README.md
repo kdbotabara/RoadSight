@@ -45,7 +45,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 
 | What | Source |
 | --- | --- |
-| Place search | [Open-Meteo Geocoding](https://open-meteo.com/), [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.org/) (OpenStreetMap data) |
+| Place search | [Photon](https://photon.komoot.io/), with [Nominatim](https://nominatim.org/) as a fallback (OpenStreetMap data) |
 | Routing | [OSRM](https://project-osrm.org/) public demo server (OpenStreetMap data) |
 | Weather forecasts (next 7 days), alerts, time zones, forecast offices and counties | [NOAA National Weather Service API](https://www.weather.gov/documentation/services-web-api) (raw gridpoint forecasts) |
 | Outlooks (days 8–14) | [NOAA Climate Prediction Center](https://www.cpc.ncep.noaa.gov/) 6–10 and 8–14 day temperature and precipitation outlooks, via [NOAA's map services](https://mapservices.weather.noaa.gov/vector/rest/services/outlooks) |
@@ -79,7 +79,6 @@ Weather forecasts and alerts: NOAA National Weather Service. Outlooks: NOAA Clim
 
 These services have terms that may not allow, or may limit, use in an app with ads or a tip jar. They still need replacing or a closer read:
 
-- **Place search: Open-Meteo Geocoding** is free for non-commercial use only (same terms as the Open-Meteo weather API this version removed).
 - **Place search: Photon (komoot) and Nominatim (OpenStreetMap Foundation)** are free public servers with fair-use policies (Nominatim allows at most 1 request per second and no heavy use). A commercial app should use a paid or self-hosted geocoder.
 - **Routing: the OSRM public demo server** is meant for demos and light use, not production apps.
 - **Map tiles: Esri World Street Map** needs an ArcGIS account for commercial use. OpenTopoMap and CARTO also have usage terms for commercial traffic.

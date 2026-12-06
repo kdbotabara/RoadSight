@@ -311,12 +311,9 @@ let R=[];   // computed legs
 const save=()=>store.set('rt.trip',S);
 
 /* ---------- geocoding ---------- */
-/* Search: a fast city/postcode index (Open-Meteo) and a full address search (Photon, then Nominatim) run at
-   the same time; results show as soon as the first answers and are merged when the others arrive. */
+/* Search: Photon (OpenStreetMap data) for cities, postcodes and addresses, falling back to Nominatim if Photon
+   doesn't answer. Time zones for picked places come from NWS when the trip is planned. */
 const GC={};
-const sOM=async(q,sig)=>{const j=await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name='+encodeURIComponent(q.split(',')[0].trim()),{signal:sig},8000);
-  return(j.results||[]).map(r=>({name:[r.name,r.admin1,r.country].filter(Boolean).join(', '),type:r.feature_code==='PPLC'||/^PPL/.test(r.feature_code||'')?'town':'place',lat:r.latitude,lon:r.longitude,cc:(r.country_code||'').toUpperCase(),tz:r.timezone||null,pop:r.population||0}))
-   .sort((x,y)=>y.pop-x.pop)};
 const sPh=async(q,sig)=>{const j=await getJSON('https://photon.komoot.io/api/?limit=6&lang=en&q='+encodeURIComponent(q),{signal:sig},7000);
   return j.features.map(f=>{const p=f.properties,st=[p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.name,p.city!==p.name?p.city:'',p.state,p.country].filter(Boolean);
     return{name:[...new Set(st)].join(', '),type:p.osm_value||'',lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],cc:(p.countrycode||'').toUpperCase()}})};
@@ -324,10 +321,7 @@ const sNo=async(q,sig)=>{const j=await getJSON('https://nominatim.openstreetmap.
   return j.map(r=>({name:r.display_name,type:r.type,lat:+r.lat,lon:+r.lon,cc:(r.address?.country_code||'').toUpperCase()}))};
 function merge(lists){const out=[];for(const l of lists)for(const r of l||[])if(!out.some(o=>hav(o.lat,o.lon,r.lat,r.lon)<3&&short(o.name).split(',')[0]===short(r.name).split(',')[0]))out.push(r);return out.slice(0,7)}
 function geocode(q,sig,onUpdate){const k=q.toLowerCase();if(GC[k]){onUpdate(GC[k],true);return}
-  const res={om:null,ad:null};let left=2;
-  const done=()=>{const m=merge([res.om&&/\d/.test(q)?null:res.om,res.ad,/\d/.test(q)?res.om:null]);if(!left&&m.length)GC[k]=m;onUpdate(m,!left)};
-  sOM(q,sig).then(r=>res.om=r,()=>res.om=[]).finally(()=>{left--;if(!sig.aborted)done()});
-  sPh(q,sig).catch(()=>sig.aborted?[]:sNo(q,sig)).then(r=>res.ad=r,()=>res.ad=[]).finally(()=>{left--;if(!sig.aborted)done()})}
+  sPh(q,sig).catch(()=>sig.aborted?[]:sNo(q,sig)).then(r=>r,()=>[]).then(r=>{if(sig.aborted)return;const m=merge([r]);if(m.length)GC[k]=m;onUpdate(m,true)})}
 async function placeName(lat,lon){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in C.place)return C.place[k];
   try{const j=await getJSON(`https://photon.komoot.io/reverse?lang=en&limit=1&lat=${lat}&lon=${lon}`);const p=j.features[0]?.properties||{};
     const town=p.city||p.town||p.village||p.county||p.name||'';const st=p.state||'';if(st&&(p.countrycode||'').toUpperCase()==='US')C.st[k]=st;return C.place[k]=town?(st&&st!==town?town+', '+st:town):''}catch{return C.place[k]=''}}
@@ -1556,6 +1550,7 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   // fill in blanks
   if(!q.o||!q.d)return{probs:['Choose both an origin and a destination.']};
   if(hav(q.o.lat,q.o.lon,q.d.lat,q.d.lon)<1)return{probs:['The origin and destination are the same place.']};
+  for(const s of [q.o,q.d])if(!s.tz){const g=await nwsPoint(s.lat,s.lon);s.tz=g?.tz||guessTz(s.lon)}
   q.leaveAuto=!q.leave&&!!q.arrive;
   if(!q.leave&&!q.arrive){q.leave=addDay(todayStr(),1);filled.push(`Leave on ${fD(zonedToUtc(q.leave+'T12:00',q.o.tz),q.o.tz)} (tomorrow)`)}
   if(q.leave&&q.leave<todayStr())probs.push('Your leave date is in the past.');
