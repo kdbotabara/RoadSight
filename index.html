@@ -1501,7 +1501,7 @@ function scAlong(rt){if(rt._sc)return rt._sc;const {cd,ct}=cumOf(rt),c=rt.coords
    wait and retry when it's busy, and only accept real data: some mirrors answer "OK" with an error page. */
 const OVP=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 let ovpQ=Promise.resolve(),ovpGood=0,ovpDown=null;  // ovpDown: {until,why} after every server failed, so the rest fail fast
-function overpass(q,ms=90000){const run=async()=>{let why='couldn’t be reached';if(ovpDown&&Date.now()<ovpDown.until)throw new Error(ovpDown.why);
+function overpass(q,ms=90000){const run=async()=>{let why='couldn’t be reached',whyMain='';if(ovpDown&&Date.now()<ovpDown.until)throw new Error(ovpDown.why);
     for(let n=0;n<OVP.length;n++){const i=(ovpGood+n)%OVP.length;
       for(let a=0;a<(i===0?3:2);a++){try{const j=await getJSON(OVP[i],{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}},ms);
           if(!j||!Array.isArray(j.elements))throw new Error('unexpected answer');
@@ -1509,7 +1509,8 @@ function overpass(q,ms=90000){const run=async()=>{let why='couldn’t be reached
           ovpGood=i;ovpDown=null;return j}
         catch(e){const busy=e.status===429,slow=e.slow||e.status===504||e.name==='AbortError';
           why=busy?'was busy':slow?'timed out':e.status?'answered with an error (HTTP '+e.status+')':e instanceof SyntaxError||/unexpected/.test(e.message)?'sent an error page instead of data':'couldn’t be reached';
-          if(busy||slow||(i===0&&e instanceof TypeError)){await sleep(3000*(a+1));continue}break}}}
+          if(i===0)whyMain=why;if(busy||slow||(i===0&&e instanceof TypeError)){await sleep(3000*(a+1));continue}break}}}
+    why=whyMain||why;
     ovpDown={until:Date.now()+90000,why};throw new Error(why)};
   const p=ovpQ.then(run,run);ovpQ=p.catch(()=>{});return p}
 function nearOnRoute(rt,lat,lon){const {cd,ct}=cumOf(rt),c=rt.coords,st=Math.max(1,Math.floor(c.length/3000));let best=1e9,bk=0;
