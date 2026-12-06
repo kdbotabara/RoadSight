@@ -214,7 +214,8 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <p class="mute">Answer what you can; anything left blank is filled in for you. The planner picks the route, stops and departure times using the same weather, alerts, daylight, charging and crime data as the rest of the app.</p>
     <div class="pf ac"><label for="pqO">Origin</label><input id="pqO" autocomplete="off" placeholder="Search a city, address or place" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
     <div class="pf ac"><label for="pqD">Destination</label><input id="pqD" autocomplete="off" placeholder="Search a city, address or place" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
-    <div class="pr"><div class="pf"><label for="pqL">Leave on</label><input type="date" id="pqL"></div><div class="pf"><label for="pqA">Arrive by <small>optional</small></label><input type="date" id="pqA"></div></div>
+    <div class="pr"><div class="pf"><label for="pqL">Leave on <small>optional</small></label><input type="date" id="pqL"></div><div class="pf"><label for="pqA">Arrive by <small>optional</small></label><input type="date" id="pqA"></div></div>
+    <p class="mute" style="margin:-6px 0 12px">Give only an arrive-by date to leave as late as possible and still arrive on time. With neither, you leave tomorrow.</p>
     <div class="pr"><div class="pf"><label for="pqMin">Least driving a day <small>hours</small></label><input type="number" id="pqMin" min="0" max="16" step="0.5" placeholder="2" inputmode="decimal"></div><div class="pf"><label for="pqMax">Most driving a day <small>hours</small></label><input type="number" id="pqMax" min="0.5" max="16" step="0.5" placeholder="8" inputmode="decimal"></div></div>
     <div class="pf"><label for="pqStops">Number of stops <small>overnight, charging and breaks</small></label><input type="number" id="pqStops" min="0" max="40" step="1" placeholder="Choose for me" inputmode="numeric"></div>
     <label class="ck"><input type="checkbox" id="pqEV"> I’m driving an electric vehicle</label>
@@ -1234,11 +1235,11 @@ function scAlong(rt){if(rt._sc)return rt._sc;const {cd,ct}=cumOf(rt),c=rt.coords
   return rt._sc=out.sort((a,b)=>a.pos-b.pos)}
 
 /* one candidate schedule on one route. opt.offs: start-time shift in hours per day; opt.shift: days later */
-function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o.tz,probs=[],notes=[];const offs=opt.offs||[],shift=opt.shift||0;
+function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o.tz,probs=[],notes=[];const offs=opt.offs||[],shift=opt.shift||0,L0=opt.leave||q.leave;
   const usable=q.ev?q.range*.8:Infinity,speed=cd[cd.length-1]/T; // km per second
-  const startOf=(pos,i)=>{const c=coordAt(rt,pos),tz=tzAtK(rt,c.k,tz0),ds=addDay(q.leave,shift+i);
+  const startOf=(pos,i)=>{const c=coordAt(rt,pos),tz=tzAtK(rt,c.k,tz0),ds=addDay(L0,shift+i);
     let t=q.avoidDark?sunTimes(c.lat,c.lon,zonedToUtc(ds+'T12:00',tz)).rise+20*6e4:zonedToUtc(ds+'T08:00',tz);
-    t+=(offs[i]||0)*36e5;if(i===0&&shift===0&&t<Date.now()+30*6e4)t=Math.ceil((Date.now()+30*6e4)/9e5)*9e5;return{t,tz,c,ds}};
+    t+=(offs[i]||0)*36e5;if(i===0&&t<Date.now()+30*6e4)t=Math.ceil((Date.now()+30*6e4)/9e5)*9e5;return{t,tz,c,ds}};
   const capOf=(pos,i,st)=>{let cap=q.maxH*3600;
     if(q.avoidDark){const s=sunTimes(st.c.lat,st.c.lon,st.t),win=(s.set-20*6e4-st.t)/1000,allow=Math.floor(win/10800)*BUFM.break*60+(q.ev?Math.floor(win*speed/usable)*BUFM.charge*60:0);cap=Math.min(cap,win-allow)}
     return cap};
@@ -1279,7 +1280,7 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
   const etaAt=pos=>{const g=segs.find(s=>pos>=s.a&&pos<=s.b)||segs[segs.length-1];return g.t+(Math.min(pos,g.b)-g.a)*1000};
   const arrive=days[N-1].end,tzD=tzAtK(rt,rt.coords.length-1,q.d.tz);
   if(q.arrive&&localDate(arrive,tzD)>q.arrive)probs.push(`At up to ${q.maxH} h of driving a day${q.avoidDark?' in daylight':''}, this trip takes ${N} driving day${N>1?'s':''} and arrives ${fD(arrive,tzD)}, after your arrive-by date (${fD(zonedToUtc(q.arrive+'T12:00',tzD),tzD)}).`);
-  return{rt,days,stops,segs,etaAt,arrive,tzD,N,probs,notes,T}}
+  return{rt,days,stops,segs,etaAt,arrive,tzD,N,probs,notes,T,leave:L0}}
 /* move a stop within [lo,hi] (route seconds) away from high-crime counties, as close to p as possible */
 function calmPos(rt,p,lo,hi){if(!CNTY)return p;const cands=[];for(let x=lo;x<=hi;x+=300)cands.push(x);cands.sort((a,b)=>Math.abs(a-p)-Math.abs(b-p));
   for(const x of cands){const c=coordAt(rt,x),cr=crimeAt(c.lon,c.lat);if(!cr||cr.rate==null||cr.rate<HIGH_CRIME)return x}return p}
@@ -1302,14 +1303,16 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   // fill in blanks
   if(!q.o||!q.d)return{probs:['Choose both an origin and a destination.']};
   if(hav(q.o.lat,q.o.lon,q.d.lat,q.d.lon)<1)return{probs:['The origin and destination are the same place.']};
-  if(!q.leave){q.leave=addDay(todayStr(),1);filled.push(`Leave on ${fD(zonedToUtc(q.leave+'T12:00',q.o.tz),q.o.tz)} (tomorrow)`)}
-  if(q.leave<todayStr())probs.push('Your leave date is in the past.');
+  q.leaveAuto=!q.leave&&!!q.arrive;
+  if(!q.leave&&!q.arrive){q.leave=addDay(todayStr(),1);filled.push(`Leave on ${fD(zonedToUtc(q.leave+'T12:00',q.o.tz),q.o.tz)} (tomorrow)`)}
+  if(q.leave&&q.leave<todayStr())probs.push('Your leave date is in the past.');
+  if(q.arrive&&q.arrive<todayStr())probs.push('Your arrive-by date is in the past.');
   if(q.maxH==null){q.maxH=q.minH!=null?Math.max(8,q.minH):8;filled.push(`At most ${q.maxH} h of driving a day`)}
   if(q.minH==null){q.minH=Math.min(2,q.maxH);filled.push(`At least ${q.minH} h of driving a day (except a short last day)`)}
   if(q.maxH<=0)probs.push('Your most driving per day must be more than 0 hours.');
   if(q.minH>q.maxH)probs.push(`Your least driving per day (${q.minH} h) is more than your most (${q.maxH} h).`);
   if(q.maxH>14)probs.push(`${q.maxH} hours of driving a day isn’t safe. Choose 14 hours or less.`);else if(q.maxH>11)notes.push(`${q.maxH} h of driving a day is a lot; commercial drivers are limited to 11.`);
-  if(q.arrive&&q.arrive<q.leave)probs.push('Your arrive-by date is before your leave date.');
+  if(q.arrive&&q.leave&&q.arrive<q.leave)probs.push('Your arrive-by date is before your leave date.');
   if(q.ev&&!q.range){q.range=units==='imperial'?250*1.609:400;filled.push(`Electric vehicle range of ${U.dist(q.range*1000)}`)}
   if(q.stops==null)filled.push('Stops: overnight and charging stops as needed, plus a break about every 3 hours of driving');
   if(probs.length)return{probs,filled};
@@ -1319,7 +1322,12 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   say('Checking time zones and daylight…');await tzAlong(rts);
   if(q.ev){say('Loading Supercharger locations…');try{await loadSC()}catch{return{probs:['Supercharger locations could not be loaded, so charging stops can’t be planned. Try again later.'],filled}}}
   if(q.avoidCrime||q.pref==='safest'){say('Loading county crime data…');try{await getCounties()}catch{notes.push('County crime data could not be loaded, so crime was not considered.')}}
-  const cands=rts.map(rt=>schedule(rt,q)).filter(Boolean);const ok=cands.filter(s=>!s.probs.length);
+  /* no leave date but an arrive-by date: leave as late as possible and still arrive by then */
+  const schedFor=rt=>{if(!q.leaveAuto)return schedule(rt,q);const probe=schedule(rt,q,{leave:q.arrive});if(!probe.days)return probe;
+    let L=addDay(q.arrive,-dayDiff(q.arrive,localDate(probe.arrive,probe.tzD))),sc=null;
+    for(let n=0;n<5;n++){if(L<todayStr())L=todayStr();sc=schedule(rt,q,{leave:L});if(!sc.probs.length||L===todayStr())break;L=addDay(L,-1)}
+    return sc};
+  const cands=rts.map(schedFor).filter(Boolean);const ok=cands.filter(s=>!s.probs.length);
   if(!ok.length){const pick=cands.sort((a,b)=>a.probs.length-b.probs.length)[0];return{probs:pick.probs,filled,why:'every route'}}
   // weather along the candidates (forecast, or past years beyond it) and severe alerts
   say('Getting weather along the way…');const all=ok.flatMap(sc=>evalPts(sc.rt).map(p=>({...p,eta:sc.etaAt(p.pos)})));
@@ -1337,16 +1345,17 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   let shifted=null;
   if(q.avoidWx&&best.ev.wx>0){const forecastOnly=best.ev.hist<.5;
     if(!forecastOnly)notes.push('Most of this trip is beyond the 16-day forecast, so departure times were not adjusted for weather. Typical conditions from past years are shown instead.');
-    else{say('Trying other departure times to avoid bad weather…');const spare=q.arrive?Math.max(0,dayDiff(localDate(best.arrive,best.tzD),q.arrive)):0;let cur=best;cur.shift=0;cur.offs=[];
-      const tryS=(shift,offs)=>{const t=schedule(best.rt,q,{shift,offs});if(t.probs.length)return null;t.shift=shift;t.offs=offs;t.ev=evalSched(t,q);return t};
-      for(let s=1;s<=Math.min(spare,3);s++){const t=tryS(s,[]);if(t&&t.ev.score<cur.ev.score-1)cur=t}
+    else{say('Trying other departure times to avoid bad weather…');const spare=q.arrive&&!q.leaveAuto?Math.max(0,dayDiff(localDate(best.arrive,best.tzD),q.arrive)):0;let cur=best;cur.shift=0;cur.offs=[];
+      const tryS=(shift,offs)=>{if(addDay(best.leave,shift)<todayStr())return null;const t=schedule(best.rt,q,{leave:best.leave,shift,offs});if(t.probs.length)return null;t.shift=shift;t.offs=offs;t.ev=evalSched(t,q);return t};
+      for(const s of q.leaveAuto?[-1,-2,-3]:[1,2,3].slice(0,spare)){const t=tryS(s,[]);if(t&&t.ev.score<cur.ev.score-1)cur=t}
       for(let i=0;i<cur.N;i++){let bi=cur;for(const h of [-1,1,2,-2,3]){const o=cur.offs.slice();o[i]=h;const t=tryS(cur.shift,o);if(t&&t.ev.score<bi.ev.score-.5)bi=t}cur=bi}
       if(cur!==best){shifted={from:best,to:cur};best=cur}}}
   if(shifted){const d=shifted.to.days[0].date!==shifted.from.days[0].date;notes.push(`${d?`Leaving ${fD(shifted.to.days[0].start,q.o.tz)} instead of ${fD(shifted.from.days[0].start,q.o.tz)}`:'Adjusted departure times'} to avoid forecast weather.`)}
   // stop names
   say('Naming stops…');await pool(best.stops,3,async s=>{s.name=s.sc?`${s.sc.n} Supercharger`:(await placeName(s.lat,s.lon))||`${U.dist(cumOf(best.rt).cd[coordAt(best.rt,s.pos).k]*1000)} along the route`});
   if(q.avoidCrime&&CNTY)best.stops.forEach(s=>{const cr=crimeAt(s.lon,s.lat);if(cr&&cr.rate>=HIGH_CRIME)notes.push(`${s.name} is in ${cr.name}, a high-crime county; no lower-crime spot was close enough.`)});
-  if(q.arrive){const sp=dayDiff(localDate(best.arrive,best.tzD),q.arrive);if(sp>0)notes.push(`You’ll arrive ${sp} day${sp>1?'s':''} before your arrive-by date, so you have room for rest days or a later start.`)}
+  if(q.leaveAuto)filled.unshift(`Leave on ${fD(best.days[0].start,best.days[0].tz)}, the latest day that still gets you there by ${fD(zonedToUtc(q.arrive+'T12:00',best.tzD),best.tzD)}`);
+  if(q.arrive&&!q.leaveAuto){const sp=dayDiff(localDate(best.arrive,best.tzD),q.arrive);if(sp>0)notes.push(`You’ll arrive ${sp} day${sp>1?'s':''} before your arrive-by date, so you have room for rest days or a later start.`)}
   if(q.avoidDark&&best.ev.dark>.1)notes.push(`About ${dur(best.ev.dark*3600)} of driving is still after dark.`);
   if(!q.avoidDark&&best.ev.dark>.5)notes.push(`About ${dur(best.ev.dark*3600)} of driving is after dark. Turn on “avoid driving in darkness” to plan around it.`);
   if(best.N===1&&best.T<q.minH*3600)notes.push(`This trip is only ${dur(best.T)} of driving, less than your daily minimum, so it’s planned as one day.`);
@@ -1378,7 +1387,7 @@ function pqAuto(id){const inp=$('#'+id),ul=inp.nextElementSibling;let ac=null,tm
 function openPlanner(){const f=$('#planForm'),last=S.plan?.q,a=S.stops[0],b=S.stops[S.stops.length-1];
   const setP=(id,p)=>{pqPlace[id]=p&&p.lat!=null?{name:p.name,lat:p.lat,lon:p.lon,cc:p.cc||'',tz:p.tz||null}:null;$('#'+id).value=pqPlace[id]?.name||''};
   setP('pqO',a?.lat!=null?a:last?.o);setP('pqD',b?.lat!=null&&S.stops.length>1?b:last?.d);
-  $('#pqL').value=last?.leave&&last.leave>=todayStr()?last.leave:addDay(todayStr(),1);$('#pqL').min=todayStr();$('#pqA').value='';$('#pqA').min=todayStr();
+  $('#pqL').value=last&&!last.leaveAuto&&last.leaveSet&&last.leave>=todayStr()?last.leave:'';$('#pqL').min=todayStr();$('#pqA').value=last?.arrive&&last.arrive>=todayStr()?last.arrive:'';$('#pqA').min=todayStr();
   if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqEV').checked=!!last.ev;
     f.querySelector(`[name=pqPref][value=${last.pref||'fastest'}]`).checked=true;$('#pqWx').checked=!!last.avoidWx;$('#pqDark').checked=!!last.avoidDark;$('#pqCrime').checked=!!last.avoidCrime}
   $('#pqRangeU').textContent=units==='imperial'?'miles':'km';$('#pqRange').placeholder=units==='imperial'?'250':'400';$('#pqRangeW').hidden=!$('#pqEV').checked;
@@ -1387,7 +1396,7 @@ function readQ(){const num=id=>{const v=$('#'+id).value.trim();return v===''?nul
   const o=pqPlace.pqO,d=pqPlace.pqD;if(!o)errs.push($('#pqO').value.trim()?'Pick your origin from the suggestions.':'Enter an origin.');if(!d)errs.push($('#pqD').value.trim()?'Pick your destination from the suggestions.':'Enter a destination.');
   ['pqMin','pqMax','pqStops','pqRange'].forEach(id=>{const v=num(id);if(v!=null&&(!isFinite(v)||v<0))errs.push('Numbers can’t be negative.')});
   const rng=num('pqRange');
-  return{errs:[...new Set(errs)],q:{o,d,leave:$('#pqL').value||null,arrive:$('#pqA').value||null,minH:num('pqMin'),maxH:num('pqMax'),stops:num('pqStops')!=null?Math.round(num('pqStops')):null,
+  return{errs:[...new Set(errs)],q:{o,d,leave:$('#pqL').value||null,leaveSet:!!$('#pqL').value,arrive:$('#pqA').value||null,minH:num('pqMin'),maxH:num('pqMax'),stops:num('pqStops')!=null?Math.round(num('pqStops')):null,
     ev:$('#pqEV').checked,range:$('#pqEV').checked&&rng?rng*(units==='imperial'?1.609:1):null,pref:($('#planForm').querySelector('[name=pqPref]:checked')||{}).value||'fastest',
     avoidWx:$('#pqWx').checked,avoidDark:$('#pqDark').checked,avoidCrime:$('#pqCrime').checked}}}
 let planSeq2=0;
@@ -1401,7 +1410,7 @@ function planResultHTML(res){const back='<button class="btn" type="button" data-
     ${res.filled?.length?`<p class="mute">Filled in for you: ${esc(res.filled.join('; '))}.</p>`:''}<div class="links" style="justify-content:flex-end">${back}</div>`;
   const {q,sc}=res,tz=q.o.tz,ev=sc.ev,nm=s=>esc(short(s));let h=`<h2 tabindex="-1" style="margin-top:0">${nm(q.o.name)} → ${nm(q.d.name)}</h2>
    <div class="pqsum"><div><span>Route</span><b>${esc(sc.rt.label)}</b></div><div><span>Distance</span><b>${U.dist(sc.rt.dist)}</b></div><div><span>Driving</span><b>${dur(sc.T)}</b></div><div><span>Days</span><b>${sc.N}</b></div>
-   <div><span>Leave</span><b>${fD(sc.days[0].start,sc.days[0].tz)}, ${fT(sc.days[0].start,sc.days[0].tz)}</b></div><div><span>Arrive</span><b>${fD(sc.arrive,sc.tzD)}, ${fT(sc.arrive,sc.tzD)}</b></div></div>`;
+   <div><span>Leave</span><b>${fD(sc.days[0].start,sc.days[0].tz)}, ${fT(sc.days[0].start,sc.days[0].tz)}</b></div><div><span>Arrive${q.arrive?` (by ${fD(zonedToUtc(q.arrive+'T12:00',sc.tzD),sc.tzD)})`:''}</span><b>${fD(sc.arrive,sc.tzD)}, ${fT(sc.arrive,sc.tzD)}</b></div></div>`;
   if(res.filled.length)h+=`<p class="mute"><b>Filled in for you:</b> ${esc(res.filled.join('; '))}.</p>`;
   if(res.notes.length)h+=`<ul class="pqnotes">${res.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`;
   const icon={overnight:'Overnight',charge:'Charge',break:'Break'};
