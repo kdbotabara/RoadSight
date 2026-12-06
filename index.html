@@ -107,6 +107,10 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .facts span{font-size:13px;color:var(--mute)}
 .wx{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
 .cell{flex:0 0 118px;scroll-snap-align:start;background:var(--chip);border-radius:8px;padding:8px;border-top:4px solid var(--ok);font-size:13px;line-height:1.35}
+.cell.clim{border-top-style:dashed;background:repeating-linear-gradient(135deg,var(--chip) 0 10px,color-mix(in srgb,var(--chip) 80%,var(--line)) 10px 11px)}
+.htag{display:inline-block;font-size:12px;font-weight:800;padding:0 6px;border-radius:4px;background:var(--ink);color:var(--bg);margin-top:2px}
+.hist{border:2px dashed var(--info);border-radius:10px;padding:10px 12px;margin:10px 0;background:color-mix(in srgb,var(--info) 8%,var(--paper))}.hist p{margin:4px 0 0;font-size:15px}
+.histnote{font-size:14px;color:var(--info);font-weight:600}.chip.hchip{border-style:dashed;border-color:var(--info);color:var(--info)}#fxkey .fxh2{width:100%;color:var(--mute)}
 .cell.s1{border-top-color:var(--info)}.cell.s2{border-top-color:var(--sign)}.cell.s3{border-top-color:var(--bad)}.cell.na{border-top-color:var(--line)}
 .cell .t{font-weight:800;font-size:14px;white-space:nowrap}
 .cell .p{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -245,7 +249,7 @@ const sample=()=>{const t=new Date();t.setDate(t.getDate()+1);const d=t.getFullY
 const blank=()=>({stops:[{id:uid(),name:''},{id:uid(),name:''}],legs:[{mode:'depart',dt:sample().legs[0].dt,buf:0}]});
 let S=store.get('rt.trip',null)||sample();
 let tomKey=store.get('rt.tomtom','');
-const C={route:{},tz:{},wx:{},alerts:{},place:{},tt:{},st:{},fire:{},pt:{},zone:{},office:{}};   // caches
+const C={route:{},tz:{},wx:{},alerts:{},place:{},tt:{},st:{},fire:{},pt:{},zone:{},office:{},clim:{}};   // caches
 let R=[];   // computed legs
 const save=()=>store.set('rt.trip',S);
 
@@ -334,7 +338,8 @@ $('#itin').addEventListener('click',e=>{const b=e.target.closest('[data-pick],[d
   if(d.up||d.down){const i=+(d.up??d.down),j=d.up!=null?i-1:i+1;[S.stops[i],S.stops[j]]=[S.stops[j],S.stops[i]];R=[];
     if(S.legs[0].mode!=='depart'){S.legs[0].mode='depart'}save();renderItin();plan()}});
 
-let chT;function changed(){save();clearTimeout(chT);chT=setTimeout(()=>{compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();findAltsSoon()},250)}
+let chT;function changed(){save();clearTimeout(chT);chT=setTimeout(async()=>{compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();findAltsSoon();
+  if(climNeeded().length){await fetchClim();compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap()}},250)}
 
 /* ---------- planning ---------- */
 let planSeq=0;
@@ -354,6 +359,7 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     compute();renderItin();drawMap();
     status('Getting forecasts…');
     await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]));
+    if(seq!==planSeq)return;compute();if(climNeeded().length){status('Looking up past years’ weather for dates beyond the forecast…');await fetchClim()}
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
     status('Checking weather alerts and places…');
@@ -397,6 +403,7 @@ function findAltsSoon(){clearTimeout(altT);altT=setTimeout(findAlts,900)}
 async function findAlts(){const seq=++altSeq;
   for(let i=0;i<R.length;i++){const r=R[i];if(!r||r.err||!r.samples||!isFinite(r.start))continue;const ak=r.altKey;if(ALT[ak])continue;
     if(!r.samples.every(p=>p.w))continue;
+    if(r.hist){ALT[ak]={none:true};continue}
     const base=hazScore(r.samples);if(base<1){ALT[ak]={none:true};continue}
     ALT[ak]={busy:true};renderLeg(i);status(`Looking for safer options for leg ${i+1}…`);
     try{ALT[ak]=await searchAlts(i,r,base)}catch(e){ALT[ak]={err:true}}
@@ -442,6 +449,7 @@ function altHTML(i,r,timeFirst){const v=legVia(i),A=ALT[r.altKey],L0=S.legs[i],t
   }
   return h}
 /* ---------- advice: one recommendation, the actions behind it, and what to do on the road ---------- */
+const TIPS_ALIAS={'Snow likely':'Snow','Snow possible':'Snow','Freezing rain possible':'Freezing rain / ice','Ice risk':'Possible black ice','Thunderstorms possible':'Thunderstorms','Strong winds common':'Strong crosswinds','Extreme heat likely':'Extreme heat','Extreme cold likely':'Extreme cold','Rain likely':'Heavy rain'};
 const TIPS={'Freezing rain / ice':'Freezing rain glazes roads and bridges within minutes. Waiting it out is safest; if you must go, drive very slowly, leave 8–10 seconds behind the car ahead, and avoid sudden braking or steering.',
  'Heavy snow':'Check chain or traction-law requirements and pass closures on the state road report before you leave. Use snow tires or carry chains, slow right down, and stay well back from plows.',
  'Snow':'Slow down and double your following distance; brake, accelerate and steer gently. Bridges and shaded curves ice first.',
@@ -456,7 +464,7 @@ const TIPS={'Freezing rain / ice':'Freezing rain glazes roads and bridges within
  'Extreme cold':'Fill the tank before you go and carry warm layers, blankets, water and a charged phone in case you break down.',
  'Extreme heat':'Check coolant and tire pressure, carry extra water, and never leave people or pets in a parked car.'};
 function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.altKey],L0=S.legs[i],v=legVia(i);
-  const sev=Math.max(0,legFires(r).some(f=>f.active&&f.off<=8)?2:0,...x.hz.map(g=>g.s),...x.rel.map(incSev),x.al.some(q=>/Extreme|Severe/.test(q.severity))?3:x.al.length?2:0);
+  const sev=Math.max(0,fireRisk(r,8).length?2:0,...x.hz.map(g=>g.s),...x.rel.map(incSev),x.al.some(q=>/Extreme|Severe/.test(q.severity))?3:x.al.length?2:0);
   const base=A&&A.base!=null?A.base:hazScore(r.samples);
   // best action
   let best=null;if(A&&!A.none&&!A.busy){const c=[];(A.routes||[]).forEach((o,k)=>c.push({k,score:o.score,cost:Math.max(0,o.dur-r.dur)/3600,txt:`take the route ${o.label}`,kind:'route'}));
@@ -469,16 +477,20 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   else if(sev>=3){cls='bad';head=best?`Recommended: ${best.txt}`:(v?'Hazardous even on the safer route':'Hazardous: postpone this leg if you can')}
   else if(sev>=2){cls='warn';head=best?`Consider: ${best.txt}`:'Go, but drive with extra care'}
   else{cls='ok';head='Good to go';why='No serious weather hazards are forecast for this leg.'}
+  const allHist=r.samples.every(p=>p.w?.clim);
+  if(allHist&&!(sev>=3)){const nm2=[...new Set(worst.map(g=>g.t.replace(/ (likely|possible|common)$/,'').toLowerCase()))],c=r.samples.find(p=>p.w?.clim).w,mon=fmt(r.start,tzA,{month:'long'});
+    if(nm2.length){cls='warn';head=`In past years, ${nm2.slice(0,2).join(' and ')} ${nm2.length>1?'were':'was'} common here in ${mon}`}else{cls='ok';head=`In past years, conditions here in ${mon} were usually fine`}
+    why=`Typically ${U.temp(Math.min(...r.samples.map(p=>p.w.temp)))} to ${U.temp(Math.max(...r.samples.map(p=>p.w.temp)))} along the way at your driving times. Plan for these conditions, then check the real forecast about two weeks before you go.`}
   if(worst.length&&!why)why=Object.entries(worst.slice(0,3).reduce((m,g)=>{const w=where(g);(m[w]=m[w]||[]).push(g.t.toLowerCase());return m},{})).map(([w,ts])=>`${ts.join(' and ')} ${w}`).join('; ').replace(/^./,c=>c.toUpperCase())+'.'+
     (best?` ${best.kind==='time'?'Changing when you drive':'A different road'} avoids most of it.`:(A&&!A.none&&!A.busy&&!v?' No nearby road or departure time within 12 hours clearly avoids it.':''));
   else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':'An official weather alert covers part of your route (see below).';
   r.adv={cls,head};
-  let h=`<div class="adv ${cls}"><div class="vh"><span class="dot"></span><b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}`;
+  let h=`<div class="adv ${cls}"><div class="vh"><span class="dot"></span><b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}${r.hist?'<p class="histnote">Based on historical weather, not a forecast. For information only; actual conditions on your trip may be different.</p>':''}`;
   const opts=altHTML(i,r,best&&best.kind==='time');if(opts)h+=`<h4>Your options</h4>${opts}`;
   // on-the-road tips
-  const tips=[];x.hz.forEach(g=>{if(TIPS[g.t])tips.push([g.s,g.t,TIPS[g.t]])});
+  const tips=[];x.hz.forEach(g=>{const t=TIPS[g.t]||TIPS[TIPS_ALIAS[g.t]];if(t)tips.push([g.s,g.t,t])});
   x.rel.filter(q=>incSev(q)>=3).slice(0,3).forEach(q=>tips.push([3,(CAT[q.iconCategory]||'Incident')+(q.roadNumbers?.length?' on '+q.roadNumbers.join(', '):''),`Reported ${[q.from,q.to].filter(Boolean).join(' to ')}. Check the state road report before you leave; you may need a detour.`]));
-  legFires(r).filter(f=>f.active&&f.off<=16).slice(0,2).forEach(f=>tips.push([f.off<=8?3:2,`${f.name} Fire, ${U.dist(f.off*1000)} from the route`,`${f.acres?Math.round(f.acres).toLocaleString()+' acres, ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}. Watch for smoke and closures, and follow evacuation orders from the county sheriff (see Official sources below).`]));
+  fireRisk(r,16).slice(0,2).forEach(f=>tips.push([f.off<=8?3:2,`${f.name} Fire, ${U.dist(f.off*1000)} from the route`,`${f.acres?Math.round(f.acres).toLocaleString()+' acres, ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}. Watch for smoke and closures, and follow evacuation orders from the county sheriff (see Official sources below).`]));
   x.al.filter(q=>/Extreme|Severe/.test(q.severity)).slice(0,2).forEach(q=>tips.push([3,q.event,'An official warning covers part of your route during your drive. Read it below and follow its instructions.']));
   const night=r.samples.filter(p=>p.w&&p.w.day===0);
   if(night.length){const d0=r.samples.find(p=>p.w&&p.w.day===0),startDay=r.samples[0].w?.day===1;let t='Watch for deer and other wildlife, use high beams on empty roads, and take a break if you get drowsy.';
@@ -491,11 +503,12 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   if(tips.length)h+='<h4>On the road</h4><ul class="hz">'+tips.sort((p,q)=>q[0]-p[0]).map(([s2,t,d])=>`<li class="s${s2}"><div><b>${esc(t)}</b> — ${esc(d)}</div></li>`).join('')+'</ul>';
   // before you go
   const prep=[],H=new Set(x.hz.map(g=>g.t));
-  if(['Heavy snow','Snow','Freezing rain / ice','Possible black ice','Extreme cold'].some(k=>H.has(k)))prep.push('Winter kit: ice scraper, warm layers and blanket, water and snacks, phone charger, and chains or traction devices if required');
-  if(H.has('Extreme heat'))prep.push('Extra water for everyone, and check coolant and tires');
+  if(['Heavy snow','Snow','Freezing rain / ice','Possible black ice','Extreme cold','Snow likely','Snow possible','Freezing rain possible','Ice risk','Extreme cold likely'].some(k=>H.has(k)))prep.push('Winter kit: ice scraper, warm layers and blanket, water and snacks, phone charger, and chains or traction devices if required');
+  if(H.has('Extreme heat')||H.has('Extreme heat likely'))prep.push('Extra water for everyone, and check coolant and tires');
   if(sev>=2&&x.legStates.length)prep.push(`Check the ${x.legStates.join(' and ')} road report${x.legStates.length>1?'s':''} shortly before you leave (see Official sources below)`);
   if(sev>=2)prep.push('Tell someone your route and when you expect to arrive');
-  if(r.samples.some(p=>p.w?.out))prep.push('Part of this leg is beyond the forecast; check back closer to the date');
+  if(r.hist)prep.push('A real forecast, road-by-road hazards and safer route suggestions become available about 16 days before this leg. Check back then');
+  else if(r.samples.some(p=>p.w?.out))prep.push('Part of this leg is beyond the forecast; check back closer to the date');
   else if((r.start-Date.now())>3*864e5&&worst.length)prep.push('This forecast is several days out; check again the day before');
   if(prep.length)h+='<h4>Before you go</h4><ul class="prep">'+prep.map(t=>`<li>${esc(t)}</li>`).join('')+'</ul>';
   return h+'</div>'}
@@ -515,13 +528,15 @@ async function fetchFires(){await pool(R.filter(r=>r&&r.coords&&!r.err&&!C.fire[
         st:String(a.POOState||'').replace(/^US-/,''),county:String(a.POOCounty||''),active:!a.ContainmentDateTime&&(a.PercentContained==null||+a.PercentContained<100),lat:f.geometry.y,lon:f.geometry.x,...d}})
       .filter(f=>f.off<=FIRE_KM).sort((x,y)=>y.active-x.active||x.off-y.off)}catch{C.fire[r.rk]=null}})}
 const legFires=r=>(r&&r.rk&&C.fire[r.rk])||[];
+const farOut=r=>r.start-Date.now()>14*864e5;
+const fireRisk=(r,km)=>farOut(r)?[]:legFires(r).filter(f=>f.active&&f.off<=km);
 function fireHTML(r,tz){if(!r.samples.some(isUS))return'';const F=C.fire[r.rk];let h='<h3>Wildfires near the route</h3>';
   if(F===undefined)return h+'<p class="mute">Checking the national wildfire map…</p>';if(F===null)return h+'<p class="mute">Could not reach the national wildfire map right now.</p>';
   const rl=units==='imperial'?'25 mi':'40 km';if(!F.length)return h+`<p class="mute">No wildfires reported within ${rl} of this leg.</p>`;
   return h+'<ul class="hz">'+F.slice(0,8).map(f=>`<li class="s${f.active?(f.off<=8?3:2):1}"><div><b>${esc(f.name)} Fire</b> — ${f.off<.8?'at the route':U.dist(f.off*1000)+' from the route'}, ${f.km<1.5?'near the start':U.dist(f.km*1000)+' in'}
     <small>${f.acres?Math.round(f.acres).toLocaleString()+' acres · ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}${f.active||f.pct===100?'':' · declared contained'}${f.county?' · '+esc(f.county)+' County, '+esc(f.st):''}${f.found?' · started '+esc(fD(f.found,tz)):''}${f.upd?' · updated '+esc(fD(f.upd,tz)):''}
     · <a href="https://www.google.com/search?q=${encodeURIComponent(f.name+' Fire '+f.st)}" target="_blank" rel="noopener">Latest news</a></small></div></li>`).join('')+'</ul>'+
-    (F.length>8?`<p class="mute">and ${F.length-8} more on the map</p>`:'')+'<p class="mute">From the National Interagency Fire Center’s current incident map. Fire size and containment can lag events on the ground.</p>'}
+    (F.length>8?`<p class="mute">and ${F.length-8} more on the map</p>`:'')+`<p class="mute">${farOut(r)?'These fires are burning now; most will be out or contained by your travel date. ':''}From the National Interagency Fire Center’s current incident map. Fire size and containment can lag events on the ground.</p>`}
 
 /* ---------- official sources: who covers each leg (weather.gov points → county and forecast office) ---------- */
 const PATROL={AL:'Alabama State Troopers (ALEA)',AK:'Alaska State Troopers',AZ:'Arizona Department of Public Safety',AR:'Arkansas State Police',CA:'California Highway Patrol',CO:'Colorado State Patrol',CT:'Connecticut State Police',DE:'Delaware State Police',FL:'Florida Highway Patrol',GA:'Georgia State Patrol',HI:'Hawaii Department of Law Enforcement',ID:'Idaho State Police',IL:'Illinois State Police',IN:'Indiana State Police',IA:'Iowa State Patrol',KS:'Kansas Highway Patrol',KY:'Kentucky State Police',LA:'Louisiana State Police',ME:'Maine State Police',MD:'Maryland State Police',MA:'Massachusetts State Police',MI:'Michigan State Police',MN:'Minnesota State Patrol',MS:'Mississippi Highway Patrol',MO:'Missouri State Highway Patrol',MT:'Montana Highway Patrol',NE:'Nebraska State Patrol',NV:'Nevada Highway Patrol',NH:'New Hampshire State Police',NJ:'New Jersey State Police',NM:'New Mexico State Police',NY:'New York State Police',NC:'North Carolina State Highway Patrol',ND:'North Dakota Highway Patrol',OH:'Ohio State Highway Patrol',OK:'Oklahoma Highway Patrol',OR:'Oregon State Police',PA:'Pennsylvania State Police',RI:'Rhode Island State Police',SC:'South Carolina Highway Patrol',SD:'South Dakota Highway Patrol',TN:'Tennessee Highway Patrol',TX:'Texas Department of Public Safety',UT:'Utah Highway Patrol',VT:'Vermont State Police',VA:'Virginia State Police',WA:'Washington State Patrol',WV:'West Virginia State Police',WI:'Wisconsin State Patrol',WY:'Wyoming Highway Patrol'};
@@ -579,9 +594,9 @@ function compute(){let prevArr=NaN;R=S.legs.map((L,i)=>{const a=S.stops[i],b=S.s
   if(!rt){prevArr=NaN;return a.lat!=null&&b.lat!=null?{err:true,start}:null}
   const arr=start+rt.dur*1000;prevArr=arr;
   const samples=sampleRoute(rt,start);
-  samples.forEach(p=>{p.w=wxAt(C.wx[p.k],p.eta);p.haz=hazards(p.w,p)});
+  samples.forEach(p=>{p.w=wxAt(C.wx[p.k],p.eta);if(p.w?.out){const c=C.clim[climKey(p)];if(c)p.w={...c,clim:true,last:p.w.last}}p.haz=p.w?.clim?climHazards(p.w):hazards(p.w,p)});
   const roads=buildRoads(rt,samples,start);
-  return{rk,altKey:rk+'@'+Math.round(start/9e5),start,arr,gap,dist:rt.dist,dur:rt.dur,coords:rt.coords,samples,roads}})}
+  return{rk,altKey:rk+'@'+Math.round(start/9e5)+(samples.some(p=>p.w?.clim)?'h':''),hist:samples.some(p=>p.w?.clim),start,arr,gap,dist:rt.dist,dur:rt.dur,coords:rt.coords,samples,roads}})}
 /* roads used on a leg, from the route's turn-by-turn steps */
 function roadLabel(x){const r=(x.ref||'').split(';')[0].trim();if(r)return r.replace(/^([A-Za-z]+)\s+/,'$1-');return x.name||'Local roads'}
 function buildRoads(rt,samples,start){if(!rt.steps?.length)return null;let t=0;const M={},order=[];
@@ -596,6 +611,40 @@ function sampleRoute(rt,start){const c=rt.coords,n=c.length;let cum=[0],cd=[0];
   const total=cum[n-1]||rt.dur,step=Math.max(total/11,1800),ts=[];for(let t=0;t<total-step*.4;t+=step)ts.push(t);ts.push(total);
   let k=0;return ts.map(t=>{while(k<n-1&&cum[k+1]<t)k++;const p=c[Math.min(k+1,n-1)];const lat=p[1],lon=p[0];
     return{lat,lon,k:lat.toFixed(2)+','+lon.toFixed(2),eta:start+t*1000,km:cd[Math.min(k+1,n-1)]*1000,idx:Math.min(k+1,n-1)}})}
+/* ---------- historical conditions for dates beyond the forecast ----------
+   For each point past the ~16-day forecast: the same place, same time of day (±1 h) and
+   same dates (±3 days) over the past 10 years, from the Open-Meteo historical archive (ERA5). */
+const CLIM_YEARS=(()=>{const y=new Date().getUTCFullYear();return Array.from({length:10},(_,k)=>y-10+k)})();
+const climKey=p=>{const d=new Date(p.eta);return p.k+'@'+d.getUTCMonth()+'-'+d.getUTCDate()+'-'+d.getUTCHours()};
+const climNeeded=()=>R.flatMap(r=>r&&r.samples?r.samples:[]).filter(p=>{const w=wxAt(C.wx[p.k],p.eta);return w&&w.out&&!(climKey(p) in C.clim)});
+const ymd=ms=>new Date(ms).toISOString().slice(0,10);
+async function fetchClim(){const need=climNeeded();if(!need.length)return;need.sort((a,b)=>a.eta-b.eta);
+  const cl=[];need.forEach(p=>{const c=cl[cl.length-1];if(c&&p.eta-c[0].eta<=10*864e5)c.push(p);else cl.push([p])});
+  const jobs=[];cl.forEach(c=>{const pts=[];c.forEach(p=>{if(!pts.some(q=>q.k===p.k))pts.push(p)});const d0=new Date(c[0].eta),Y0=d0.getUTCFullYear();
+    CLIM_YEARS.forEach(y=>{const shift=Date.UTC(Y0,d0.getUTCMonth(),d0.getUTCDate())-Date.UTC(y,d0.getUTCMonth(),d0.getUTCDate());
+      for(let o=0;o<pts.length;o+=30)jobs.push({y,shift,c,pts:pts.slice(o,o+30),a:c[0].eta-shift-4*864e5,b:c[c.length-1].eta-shift+4*864e5})})});
+  const got={};await pool(jobs,3,async j=>{const q=`latitude=${j.pts.map(p=>p.lat.toFixed(2)).join(',')}&longitude=${j.pts.map(p=>p.lon.toFixed(2)).join(',')}&start_date=${ymd(j.a)}&end_date=${ymd(j.b)}`+
+      '&hourly=temperature_2m,precipitation,snowfall,weather_code,wind_gusts_10m,is_day&timezone=GMT&timeformat=unixtime';
+    const res=await getJSON('https://archive-api.open-meteo.com/v1/archive?'+q,{},45000);const arr=Array.isArray(res)?res:[res];
+    j.pts.forEach((p,k)=>{const H=arr[k]?.hourly;if(!H)return;j.c.forEach(sp=>{if(sp.k!==p.k)return;const g=got[climKey(sp)]=got[climKey(sp)]||{t:[],pr:[],sn:[],cd:[],gu:[],dy:[]};
+      const t0=H.time[0],base=(sp.eta-j.shift)/1000;
+      for(let dd=-3;dd<=3;dd++)for(let hh=-1;hh<=1;hh++){const i=Math.round((base+dd*86400+hh*3600-t0)/3600);if(i<0||i>=H.time.length||H.temperature_2m[i]==null)continue;
+        g.t.push(H.temperature_2m[i]);g.pr.push(H.precipitation[i]||0);g.sn.push(H.snowfall[i]||0);g.cd.push(H.weather_code[i]??0);g.gu.push(H.wind_gusts_10m[i]||0);if(hh===0)g.dy.push(H.is_day[i])}})})});
+  need.forEach(p=>{const k=climKey(p),g=got[k];if(!g||g.t.length<20){C.clim[k]=null;return}const n=g.t.length,fr=f=>g.t.filter((_,i)=>f(i)).length/n,ts=[...g.t].sort((a,b)=>a-b),q=x=>ts[Math.min(n-1,Math.floor(x*n))];
+    const wet=i=>g.pr[i]>=.1||g.cd[i]>=51,snow=i=>g.sn[i]>0||[71,73,75,77,85,86].includes(g.cd[i]);
+    const c={n,yrs:CLIM_YEARS[0]+'–'+CLIM_YEARS[CLIM_YEARS.length-1],temp:q(.5),tLo:q(.1),tHi:q(.9),pWet:fr(wet),pSnow:fr(snow),pStorm:fr(i=>g.cd[i]>=95),pFzr:fr(i=>[56,57,66,67].includes(g.cd[i])),
+      pIce:fr(i=>g.t[i]<=0&&wet(i)),pWind:fr(i=>g.gu[i]>=60),gu:[...g.gu].sort((a,b)=>a-b)[Math.floor(n/2)],day:g.dy.filter(x=>x===1).length>=g.dy.length/2?1:0};
+    c.code=c.pSnow>=.3?71:c.pWet>=.3?61:c.pWet>=.15?3:1;c.pop=Math.round(c.pWet*100);C.clim[k]=c})}
+const pc=x=>Math.round(x*100)+'%';
+function climHazards(c){const h=[],add=(t,s,why)=>h.push({t,s,why,hist:true});
+  if(c.pSnow>=.5)add('Snow likely',2,`Snowing in ${pc(c.pSnow)} of past years’ hours around this date and time`);else if(c.pSnow>=.2)add('Snow possible',2,`Snowing in ${pc(c.pSnow)} of past years’ hours around this date and time`);else if(c.pSnow>=.08)add('Snow possible',1,`Snowing in ${pc(c.pSnow)} of past years’ hours`);
+  if(c.pFzr>=.03)add('Freezing rain possible',2,`Seen in ${pc(c.pFzr)} of past years’ hours`);
+  if(c.pIce>=.12)add('Ice risk',2,`Below freezing with rain or snow in ${pc(c.pIce)} of past years’ hours`);
+  if(c.pStorm>=.06)add('Thunderstorms possible',2,`Storms in ${pc(c.pStorm)} of past years’ hours`);
+  if(c.pWet>=.35&&c.pSnow<.2)add('Rain likely',1,`Wet in ${pc(c.pWet)} of past years’ hours`);
+  if(c.pWind>=.2)add('Strong winds common',2,`Gusts over ${U.wind(60)} in ${pc(c.pWind)} of past years’ hours`);
+  if(c.tHi>=38)add('Extreme heat likely',2,`Often ${U.temp(c.tHi)} or hotter`);if(c.temp<=-20)add('Extreme cold likely',2,`Typically around ${U.temp(c.temp)}`);
+  if(c.day===0)add('Driving after dark',1,'Wildlife and reduced visibility');return h}
 function wxAt(w,eta){if(!w||!w.hourly||!isFinite(eta))return null;const H=w.hourly,t0=H.time[0]*1000,i=Math.round((eta-t0)/3600000);
   if(i<0||i>=H.time.length)return{out:true,last:H.time[H.time.length-1]*1000};
   const g=k=>H[k]?.[i];return{tz:w.timezone,temp:g('temperature_2m'),pop:g('precipitation_probability'),pr:g('precipitation'),sn:g('snowfall'),code:g('weather_code'),vis:g('visibility'),ws:g('wind_speed_10m'),gu:g('wind_gusts_10m'),wd:g('wind_direction_10m'),day:g('is_day')}}
@@ -633,7 +682,8 @@ const DOT={Alabama:'https://algotraffic.com',Alaska:'https://511.alaska.gov',Ari
 function stateOf(s){if(s.cc!=='US'&&!/United States/.test(s.name||''))return null;const parts=(s.name||'').split(',').map(x=>x.trim());
   for(const x of parts){if(DOT[x]||Object.values(US_ST).includes(x))return x;const m=/^([A-Z]{2})(\s+\d{5})?$/.exec(x);if(m&&US_ST[m[1]])return US_ST[m[1]]}return null}
 function legStatus(r){let mx=0;r.samples.forEach(p=>p.haz.forEach(h=>mx=Math.max(mx,h.s)));
-  const al=legAlerts(r);if(al.some(a=>/Extreme|Severe/.test(a.severity)))mx=Math.max(mx,3);else if(al.length)mx=Math.max(mx,2);legIncidents(r).forEach(x=>mx=Math.max(mx,incSev(x)));if(legFires(r).some(f=>f.active&&f.off<=8))mx=Math.max(mx,2);
+  const al=legAlerts(r);if(al.some(a=>/Extreme|Severe/.test(a.severity)))mx=Math.max(mx,3);else if(al.length)mx=Math.max(mx,2);legIncidents(r).forEach(x=>mx=Math.max(mx,incSev(x)));if(fireRisk(r,8).length)mx=Math.max(mx,2);
+  if(r.hist&&r.samples.every(p=>p.w?.clim)&&!al.length)return mx>=2?['b-warn','Typically: caution']:['b-ok','Typically fine'];
   return mx>=3?['b-bad','Hazardous']:mx>=2?['b-warn','Use caution']:['b-ok','Good to go']}
 function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);(C.alerts[k]||[]).forEach(a=>{if(seen[a.id])return;
   const on=Date.parse(a.onset||a.effective),end=Date.parse(a.ends||a.expires);if(isFinite(end)&&end<r.start)return;if(isFinite(on)&&on>r.arr)return;seen[a.id]=1;out.push(a)})});
@@ -652,15 +702,18 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)];const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
     const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
     if(!w)return `<div class="cell na"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">Loading…</div></div>`;
-    if(w.out)return `<div class="cell na"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">Beyond forecast range</div></div>`;
+    if(w.out)return `<div class="cell na"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${climKey(p) in C.clim?'No history available':'Loading past years…'}</div></div>`;
+    if(w.clim)return `<div class="cell clim s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div><span class="htag">Typical</span>
+     <div class="tmp">${U.temp(w.temp)}</div><div class="mute">usually ${U.temp(w.tLo)} to ${U.temp(w.tHi)}</div><div>${w.pSnow>=.08?'Snow '+pc(w.pSnow)+' · ':''}Wet ${pc(w.pWet)}</div></div>`;
     return `<div class="cell s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div>
      <div class="tmp">${U.temp(w.temp)}</div><div>${esc(WMO[w.code]||'—')}</div><div class="mute">${w.pop??0}% precip · ${U.wind(w.ws)}</div></div>`}).join('')+'</div>';
-  if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">Part of this leg is beyond the 16-day forecast (it runs to ${fD(last,tzA)}). Come back closer to the date.</p>`}
+  if(r.hist){const c=r.samples.find(p=>p.w?.clim).w,all=r.samples.every(p=>p.w?.clim);h+=`<div class="hist" role="note"><b>Historical averages, not a forecast</b><p>${all?'This leg is':'Part of this leg is'} beyond the 16-day forecast, so ${all?'it shows':'those points show'} typical conditions from the same dates and times of day over the past 10 years (${c.yrs}). This is for planning only and may not match actual conditions on your trip. Check back within about two weeks of departure for a real forecast.</p></div>`}
+  else if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">Part of this leg is beyond the 16-day forecast (it runs to ${fD(last,tzA)}). Looking up past years’ weather for it…</p>`}
   const rush=rushFlags(r,tzA),hol=holiday(r.start,tzA);
   const nm=p=>C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(p.km)+' in';
   const grp=pts=>{const G={};pts.forEach(p=>p.haz.forEach(x=>{if(x.t==='Driving after dark')return;(G[x.t]=G[x.t]||{...x,pts:[]}).pts.push(p);if(x.s>G[x.t].s)G[x.t].s=x.s}));return Object.values(G).sort((x,y)=>y.s-x.s)};
   const hzLi=x=>{const f=x.pts[0],l=x.pts[x.pts.length-1];const tz=f.w?.tz||tzA;
-    return `<li class="s${x.s}"><div><b>${esc(x.t)}</b> — ${esc(x.why)}<small>Forecast · ${f===l?`around ${fT(f.eta,tz)} near ${esc(nm(f))}`:`${fT(f.eta,tz)} near ${esc(nm(f))} to ${fT(l.eta,l.w?.tz||tz)} near ${esc(nm(l))}`}</small></div></li>`};
+    return `<li class="s${x.s}"><div><b>${esc(x.t)}</b> — ${esc(x.why)}<small>${f.w?.clim?'Past years':'Forecast'} · ${f===l?`around ${fT(f.eta,tz)} near ${esc(nm(f))}`:`${fT(f.eta,tz)} near ${esc(nm(f))} to ${fT(l.eta,l.w?.tz||tz)} near ${esc(nm(l))}`}</small></div></li>`};
   const inc=tomKey?C.tt[r.rk]:null,rel=legIncidents(r);
   const incLi=x=>{const s=incSev(x);return `<li class="s${s}"><div><b>${esc(CAT[x.iconCategory]||'Incident')}</b> — ${esc(x.events?.map(e=>e.description).join('; ')||'')}
      <small>Reported · ${esc([x.from,x.to].filter(Boolean).join(' to '))}${x.delay?' · delay '+dur(x.delay):''}${x.endTime?' · until '+esc(fDT(Date.parse(x.endTime),tzA)):''}</small></div></li>`};
@@ -696,8 +749,8 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   hzAll.filter(g=>g.s>=2).forEach(g=>chips.push(`<span class="chip c${g.s}">${esc(g.t)}</span>`));
   al.filter(q=>/Extreme|Severe/.test(q.severity)).slice(0,2).forEach(q=>chips.push(`<span class="chip c3">${esc(q.event)}</span>`));
   const cl=rel.filter(q=>q.iconCategory===8).length,oi=rel.length-cl;if(cl)chips.push(`<span class="chip c3">${cl} road closure${cl>1?'s':''}</span>`);if(oi)chips.push(`<span class="chip c2">${oi} incident${oi>1?'s':''}</span>`);
-  legFires(r).filter(f=>f.active&&f.off<=16).slice(0,2).forEach(f=>chips.push(`<span class="chip c${f.off<=8?3:2}">${esc(f.name)} Fire nearby</span>`));
-  if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
+  fireRisk(r,16).slice(0,2).forEach(f=>chips.push(`<span class="chip c${f.off<=8?3:2}">${esc(f.name)} Fire nearby</span>`));
+  if(r.hist)chips.push('<span class="chip hchip">Historical averages, not a forecast</span>');else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
   if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
   const ad=r.adv||{cls:'ok',head:'Good to go'};
   mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
@@ -838,7 +891,10 @@ function scLegHTML(r){if(!scOn||!SC)return'';const L0=scNear(r),tz=S.stops[R.ind
    panning and zooming never leave stale ones behind. */
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let FX=[],fxCv=null,fxCtx=null,fxOn=store.get('rt.fx',true),fxRaf=0,fxHidden=false,fitSig='';
-function fxOf(w,haz){if(!w||w.out)return null;const c=w.code,f={};
+function fxOf(w,haz){if(!w||w.out)return null;
+  if(w.clim){const f={hist:1};if(w.pSnow>=.3)f.snow=Math.min(1,w.pSnow);else if(w.pWet>=.35)f.rain=.4;if(w.pIce>=.2)f.ice=.6;if(w.pWind>=.3)f.wind=.6;if(w.tHi>=38)f.heat=1;
+    if(Object.keys(f).length===1)return null;f.vx=1;f.vy=0;f.ws=.3;return f}
+  const c=w.code,f={};
   if([56,57,66,67].includes(c)){f.sleet=[57,67].includes(c)?1:.65;f.ice=1}
   else if([71,73,75,77,85,86].includes(c)||w.sn>0.1)f.snow=[75,86].includes(c)||w.sn>=1.5?1:c===73?.7:.45;
   else if(c>=95){f.rain=1;f.bolt=1}
@@ -862,10 +918,10 @@ function buildFx(){FX=[];if(!map)return;
 function renderLegend(){let el=$('#fxkey');if(!el){el=document.createElement('div');el.id='fxkey';$('#mapwrap').appendChild(el);
     el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick()}})}
   const has=k=>FX.some(x=>x.f[k]);const items=[['rain','Rain',FX.some(x=>x.f.rain&&!x.f.bolt)],['bolt','Thunderstorms',has('bolt')],['snow','Snow',has('snow')],['sleet','Sleet / freezing rain',has('sleet')],['ice','Icy road',has('ice')],['fog','Fog',has('fog')],['wind','Strong wind',has('wind')],['heat','Extreme heat',has('heat')]].filter(x=>x[2]);
-  const inc=R.some(r=>r&&r.rk&&legIncidents(r).length);
+  const inc=R.some(r=>r&&r.rk&&legIncidents(r).length),hist=FX.some(x=>x.f.hist);
   el.hidden=!items.length&&!inc;
   el.innerHTML=`<div class="fxh"><b>On the road when you pass</b><button aria-pressed="${fxOn}">${fxOn?'Hide effects':'Show effects'}</button></div>`+
-    items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')}
+    items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')+(hist?'<small class="fxh2">Some stretches show typical conditions from past years, not a forecast.</small>':'')}
 function fxKick(){if(!fxRaf&&fxCv)fxRaf=requestAnimationFrame(fxFrame)}
 function fxInit(){const pane=map.createPane('fx');pane.style.zIndex=450;pane.style.pointerEvents='none';
   fxCv=L.DomUtil.create('canvas','',pane);fxCtx=fxCv.getContext('2d');

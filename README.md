@@ -7,6 +7,7 @@ A single-page road trip planner that runs entirely in your browser. Add an origi
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
 - **Itinerary:** origin, stops and destination with search, reordering and time zones. Legs can be collapsed to a one-glance summary. Each leg either departs at a set time or continues on arrival after an optional stop.
 - **Weather along each leg:** hourly forecasts at about a dozen points, timed to when you'll pass them (up to about 16 days ahead).
+- **Historical averages for trips further out:** past the forecast range, each leg shows the typical conditions for those dates and times of day over the past 10 years. It is clearly labeled as informational only, because actual conditions may differ.
 - **Road conditions by road:** each highway on the leg, with forecast hazards such as snow, ice, fog, wind, storms and heat. With a free TomTom key, reported closures, crashes and roadworks are added.
 - **Advice panel:** a recommendation for each leg (go, delay, leave earlier, take another route or postpone), hazard-specific driving tips, breaks and a pre-trip checklist.
 - **Safer options:** alternate routes and departure times that avoid hazardous stretches, with one-click switching.
@@ -33,6 +34,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Place search | [Open-Meteo Geocoding](https://open-meteo.com/), [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.org/) (OpenStreetMap data) |
 | Routing | [OSRM](https://project-osrm.org/) public demo server (OpenStreetMap data) |
 | Weather forecasts | [Open-Meteo](https://open-meteo.com/) |
+| Historical weather (trips beyond the forecast range) | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) (ERA5 reanalysis) |
 | Weather alerts, forecast offices and counties | [US National Weather Service API](https://www.weather.gov/documentation/services-web-api) |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
@@ -45,6 +47,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 
 - Drive times assume normal traffic. Live traffic needs the optional TomTom key.
 - Forecast hazards are estimates from model forecasts. Always check official state road reports (linked in each leg) before you set off.
+- Historical averages describe what was typical in past years. They are not a forecast and may not match the conditions on your trip.
 - Crime figures are county-wide averages from older FBI data. They are not a measure of neighborhood safety.
 - The free public services used here have fair-use limits and may occasionally be slow or unavailable.
 
