@@ -1240,37 +1240,44 @@ function svcKind(t){const n=(t.name||'')+' '+(t.brand||'')+' '+(t.operator||'');
   if(t.amenity==='fuel')return /^(yes|designated)$/.test(t.hgv||'')||t['fuel:HGV_diesel']==='yes'||t['hgv:lanes']||TRUCKRX.test(n)?'truck':'gas';
   if(/^(restaurant|fast_food|cafe)$/.test(t.amenity||''))return'food';if(/^(hotel|motel)$/.test(t.tourism||''))return'lodging';return null}
 const SVCP={};
+function svcGroups(rt,items){items=items.sort((a,b)=>a.km-b.km);
+  // rest areas and plazas stand alone (they're on the highway); everything else is grouped by exit
+  const solo=items.filter(x=>x.k==='rest'||x.k==='plaza'),rest=items.filter(x=>x.k!=='rest'&&x.k!=='plaza'),cl=[];
+  rest.forEach(x=>{const g=cl[cl.length-1];if(g&&x.km-g.km0<=2.2)g.items.push(x);else cl.push({km0:x.km,items:[x]})});
+  const fin=g=>{const it=g.items,n=it.length;return{lat:it.reduce((a,x)=>a+x.lat,0)/n,lon:it.reduce((a,x)=>a+x.lon,0)/n,km:it.reduce((a,x)=>a+x.km,0)/n,t:it.reduce((a,x)=>a+x.t,0)/n,off:Math.min(...it.map(x=>x.off)),items:it}};
+  return[...cl.map(fin),...solo.filter((x,i)=>!solo.slice(0,i).some(y=>y.k===x.k&&Math.abs(y.km-x.km)<1)).map(x=>({lat:x.lat,lon:x.lon,km:x.km,t:x.t,off:x.off,items:[x],solo:x.k}))].sort((a,b)=>a.km-b.km)}
+/* load a leg in ~200 km stretches, one request at a time, showing places as each stretch arrives */
 async function fetchSvc(r){const rk=r.rk,rt=C.route[rk];if(!rt||C.svc[rk]||SVCP[rk])return;
-  C.svc[rk]={loading:1};renderSvcCtl();
-  SVCP[rk]=(async()=>{const c=rt.coords,{cd}=cumOf(rt),gap=Math.max(1.5,cd[cd.length-1]/600),pts=[];let last=-1e9;
-    c.forEach((p,k)=>{if(cd[k]-last>=gap||k===c.length-1){pts.push(p[1].toFixed(4)+','+p[0].toFixed(4));last=cd[k]}});const L=pts.join(',');
-    const body=`[out:json][timeout:120];(nwr[amenity~"^(fuel|restaurant|fast_food|cafe)$"](around:1600,${L});nwr[tourism~"^(hotel|motel)$"](around:2500,${L});nwr[highway~"^(rest_area|services)$"](around:700,${L}););out center tags qt;`;
-    let j=null;for(const u of OVP){try{j=await getJSON(u,{method:'POST',body:'data='+encodeURIComponent(body),headers:{'Content-Type':'application/x-www-form-urlencoded'}},130000);if(j&&Array.isArray(j.elements))break;j=null}catch{}}
-    if(!j){C.svc[rk]={err:1};return}
-    const items=[];j.elements.forEach(e=>{const t=e.tags||{},k=svcKind(t),lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(!k||!isFinite(lat))return;
-      const m=nearOnRoute(rt,lat,lon);if(m.off>(k==='lodging'?2.6:k==='rest'||k==='plaza'?.8:1.7))return;
-      items.push({k,lat,lon,km:m.km,t:m.pos,off:m.off,name:t.name||t.brand||'',brand:t.brand||''})});
-    items.sort((a,b)=>a.km-b.km);
-    // rest areas and plazas stand alone (they're on the highway); everything else is grouped by exit
-    const solo=items.filter(x=>x.k==='rest'||x.k==='plaza'),rest=items.filter(x=>x.k!=='rest'&&x.k!=='plaza'),cl=[];
-    rest.forEach(x=>{const g=cl[cl.length-1];if(g&&x.km-g.km0<=2.2)g.items.push(x);else cl.push({km0:x.km,items:[x]})});
-    const fin=g=>{const it=g.items,n=it.length;return{lat:it.reduce((a,x)=>a+x.lat,0)/n,lon:it.reduce((a,x)=>a+x.lon,0)/n,km:it.reduce((a,x)=>a+x.km,0)/n,t:it.reduce((a,x)=>a+x.t,0)/n,off:Math.min(...it.map(x=>x.off)),items:it}};
-    C.svc[rk]={groups:[...cl.map(fin),...solo.filter((x,i)=>!solo.slice(0,i).some(y=>y.k===x.k&&Math.abs(y.km-x.km)<1)).map(x=>({lat:x.lat,lon:x.lon,km:x.km,t:x.t,off:x.off,items:[x],solo:x.k}))].sort((a,b)=>a.km-b.km)}})()
-    .catch(()=>{C.svc[rk]={err:1}}).finally(()=>{delete SVCP[rk];if(svcOn){drawSvc()}})}
+  const c=rt.coords,{cd}=cumOf(rt),tot=cd[cd.length-1],nP=Math.max(1,Math.ceil(tot/200)),pieces=[];
+  for(let q=0;q<nP;q++){const a=tot*q/nP,b=tot*(q+1)/nP,pts=[];let last=-1e9;
+    c.forEach((p,k)=>{if(cd[k]<a-.5||cd[k]>b+.5)return;if(cd[k]-last>=1.5||cd[k]>=b){pts.push(p[1].toFixed(4)+','+p[0].toFixed(4));last=cd[k]}});if(pts.length===1)pts.push(pts[0]);pieces.push(pts.join(','))}
+  const D=C.svc[rk]={loading:1,done:0,of:nP,fails:[],items:[],groups:[]};renderSvcCtl();
+  SVCP[rk]=(async()=>{for(const L of pieces){if(C.svc[rk]!==D)return;
+      const q=`[out:json][timeout:60];(nwr[amenity~"^(fuel|restaurant|fast_food|cafe)$"](around:1600,${L});nwr[tourism~"^(hotel|motel)$"](around:2500,${L});nwr[highway~"^(rest_area|services)$"](around:700,${L}););out center tags qt;`;
+      try{const j=await overpass(q,75000);j.elements.forEach(e=>{const t=e.tags||{},k=svcKind(t),lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(!k||!isFinite(lat))return;
+          if(D.items.some(x=>x.id===e.type+e.id))return;const m=nearOnRoute(rt,lat,lon);if(m.off>(k==='lodging'?2.6:k==='rest'||k==='plaza'?.8:1.7))return;
+          D.items.push({id:e.type+e.id,k,lat,lon,km:m.km,t:m.pos,off:m.off,name:t.name||t.brand||'',brand:t.brand||''})});D.groups=svcGroups(rt,D.items)}
+      catch(e){D.fails.push(e.message)}
+      D.done++;if(svcOn)drawSvc()}
+    D.loading=0;if(D.fails.length===D.of)D.err=1})().catch(e=>{D.loading=0;D.err=1;D.fails.push(e.message||'failed')}).finally(()=>{delete SVCP[rk];if(svcOn)drawSvc()})}
 function svcInit(){svcLayer=L.layerGroup();const C4=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl svcctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
-    d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSvc(!svcOn)});
+    d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSvc(!svcOn);else if(e.target.closest('[data-svcretry]')){svcRetry();drawSvc()}});
     d.addEventListener('change',e=>{const k=e.target.dataset.svc;if(k){svcCats[k]=e.target.checked?1:0;store.set('rt.svcc',svcCats);drawSvc()}});return d}});
   svcCtl=new C4().addTo(map);map.on('zoomend',()=>{if(svcOn)drawSvc()});renderSvcCtl();if(svcOn)setSvc(true)}
-function setSvc(on){svcOn=on;store.set('rt.svc',on);drawSvc()}
+/* forget failed or partly failed legs so they load again */
+function svcRetry(){ovpDown=null;Object.keys(C.svc).forEach(k=>{const D=C.svc[k];if(D&&!D.loading&&(D.err||D.fails?.length))delete C.svc[k]})}
+function setSvc(on){svcOn=on;store.set('rt.svc',on);if(on)svcRetry();drawSvc()}
 function svcCounts(){const n={gas:0,food:0,lodging:0,truck:0,rest:0};R.forEach(r=>{const D=r&&r.rk&&C.svc[r.rk];(D?.groups||[]).forEach(g=>g.items.forEach(x=>n[x.k==='plaza'?'rest':x.k]++))});return n}
 function renderSvcCtl(){if(!svcCtl)return;const d=svcCtl.getContainer(),legs=R.filter(r=>r&&r.rk&&r.coords),st=legs.map(r=>C.svc[r.rk]);
-  const loading=st.some(x=>!x||x.loading),err=st.some(x=>x&&x.err),n=svcCounts();
-  d.innerHTML=`<button class="tgb" aria-pressed="${svcOn}"><span class="tg"></span>Stops &amp; services</button>`+(svcOn?`<div class="crkey">${loading?'<p><span class="spin" aria-hidden="true"></span>Finding places to stop…</p>':''}${err?'<p class="err">Some legs’ places couldn’t be loaded (the OpenStreetMap server may be busy). Turn the overlay off and on to try again.</p>':''}
+  const loading=st.some(x=>!x||x.loading),n=svcCounts(),bad=legs.map((r,i)=>({i,D:C.svc[r.rk]})).filter(x=>x.D&&!x.D.loading&&x.D.fails?.length);
+  const why=[...new Set(bad.flatMap(x=>x.D.fails))].join('; '),prog=st.filter(Boolean).reduce((a,x)=>a+(x.done||0),0),of=st.filter(Boolean).reduce((a,x)=>a+(x.of||0),0);
+  const errMsg=bad.length?`<p class="err">${bad.every(x=>x.D.err)?`Places couldn’t be loaded for ${bad.length===legs.length?'this trip':'leg'+(bad.length>1?'s ':' ')+bad.map(x=>R.indexOf(legs[x.i])+1).join(', ')}`:'Some stretches of the route couldn’t be loaded'}: the OpenStreetMap server ${esc(why)}. <button class="add" data-svcretry="1" style="margin:4px 0 0">Try again</button></p>`:'';
+  d.innerHTML=`<button class="tgb" aria-pressed="${svcOn}"><span class="tg"></span>Stops &amp; services</button>`+(svcOn?`<div class="crkey">${loading?`<p><span class="spin" aria-hidden="true"></span>Finding places to stop…${of>1?` (${prog} of ${of} stretches)`:''}</p>`:''}${errMsg}
     ${SVC_FILTERS.map(([k,t])=>`<label class="svf"><input type="checkbox" data-svc="${k}" ${svcCats[k]?'checked':''}>${svcIcon(k==='rest'?'rest':k,18)}${t}<span class="mute">${n[k]||''}</span></label>`).join('')}
     <small>${map&&map.getZoom()<9?'Zoomed out: showing exits with at least two kinds of service, truck stops and rest areas. Zoom in to see every exit. ':''}From OpenStreetMap, within about a mile of the route. Hours and amenities can be out of date.</small></div>`:'')}
 function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){map.removeLayer(svcLayer);renderSvcCtl();return}
   const zoomOut=map.getZoom()<9,seen=new Set();
-  R.forEach((r,i)=>{if(!r||!r.rk||!r.coords)return;const D=C.svc[r.rk];if(!D){fetchSvc(r);return}if(!D.groups)return;const tz=S.stops[i].tz;
+  R.forEach((r,i)=>{if(!r||!r.rk||!r.coords)return;const D=C.svc[r.rk];if(!D){fetchSvc(r);return}const tz=S.stops[i].tz;
     D.groups.forEach(g=>{const its=g.items.filter(x=>svcCats[x.k==='plaza'?'rest':x.k]);if(!its.length)return;
       const kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>Object.keys(SVC_IC).indexOf(a)-Object.keys(SVC_IC).indexOf(b));
       const big=kinds.includes('truck')||g.solo||kinds.filter(k=>k!=='truck').length>=2;if(zoomOut&&!big)return;
@@ -1490,7 +1497,21 @@ function scAlong(rt){if(rt._sc)return rt._sc;const {cd,ct}=cumOf(rt),c=rt.coords
   return rt._sc=out.sort((a,b)=>a.pos-b.pos)}
 
 /* towns, cities and highway service areas along each route (OpenStreetMap, via Overpass): real places to stop */
-const OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+/* OpenStreetMap Overpass servers. Requests go one at a time (the main server allows only a couple at once per user),
+   wait and retry when it's busy, and only accept real data: some mirrors answer "OK" with an error page. */
+const OVP=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+let ovpQ=Promise.resolve(),ovpGood=0,ovpDown=null;  // ovpDown: {until,why} after every server failed, so the rest fail fast
+function overpass(q,ms=90000){const run=async()=>{let why='couldn’t be reached';if(ovpDown&&Date.now()<ovpDown.until)throw new Error(ovpDown.why);
+    for(let n=0;n<OVP.length;n++){const i=(ovpGood+n)%OVP.length;
+      for(let a=0;a<(i===0?3:2);a++){try{const j=await getJSON(OVP[i],{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}},ms);
+          if(!j||!Array.isArray(j.elements))throw new Error('unexpected answer');
+          if(/runtime error|timed out|out of memory|rate_limited/i.test(j.remark||''))throw Object.assign(new Error(j.remark),{slow:1});
+          ovpGood=i;ovpDown=null;return j}
+        catch(e){const busy=e.status===429,slow=e.slow||e.status===504||e.name==='AbortError';
+          why=busy?'was busy':slow?'timed out':e.status?'answered with an error (HTTP '+e.status+')':e instanceof SyntaxError||/unexpected/.test(e.message)?'sent an error page instead of data':'couldn’t be reached';
+          if(busy||slow||(i===0&&e instanceof TypeError)){await sleep(3000*(a+1));continue}break}}}
+    ovpDown={until:Date.now()+90000,why};throw new Error(why)};
+  const p=ovpQ.then(run,run);ovpQ=p.catch(()=>{});return p}
 function nearOnRoute(rt,lat,lon){const {cd,ct}=cumOf(rt),c=rt.coords,st=Math.max(1,Math.floor(c.length/3000));let best=1e9,bk=0;
   for(let k=0;k<c.length;k+=st){const d=Math.abs(c[k][1]-lat)+Math.abs(c[k][0]-lon)*Math.cos(lat*Math.PI/180);if(d<best){best=d;bk=k}}
   const a=Math.max(0,bk-st),b=Math.min(c.length-1,bk+st);for(let k=a;k<=b;k++){const d=Math.abs(c[k][1]-lat)+Math.abs(c[k][0]-lon)*Math.cos(lat*Math.PI/180);if(d<best){best=d;bk=k}}
@@ -1499,8 +1520,7 @@ async function townsAlong(rts){const need=rts.filter(rt=>!rt._towns);if(!need.le
   const line=rt=>{const c=rt.coords,{cd}=cumOf(rt),L=cd[cd.length-1],gap=Math.max(3,L/350),out=[];let last=-1e9;
     c.forEach((p,k)=>{if(cd[k]-last>=gap||k===c.length-1){out.push(p[1].toFixed(4)+','+p[0].toFixed(4));last=cd[k]}});return out.join(',')};
   const body='[out:json][timeout:90];('+need.map(rt=>{const l=line(rt);return `node[place~"^(city|town)$"](around:9000,${l});nwr[highway=services](around:2000,${l});`}).join('')+');out center tags;';
-  let j=null;for(const u of OVP){try{j=await getJSON(u,{method:'POST',body:'data='+encodeURIComponent(body),headers:{'Content-Type':'application/x-www-form-urlencoded'}},100000);if(j&&Array.isArray(j.elements))break;j=null}catch{}}
-  if(!j)return false;
+  let j=null;try{j=await overpass(body,100000)}catch{return false}
   const els=j.elements.map(e=>({lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,name:e.tags?.name||'',kind:e.tags?.highway==='services'?'services':e.tags?.place,pop:+String(e.tags?.population||'').replace(/[^\d]/g,'')||0})).filter(e=>isFinite(e.lat)&&isFinite(e.lon)&&e.name);
   need.forEach(rt=>{const out=[];els.forEach(e=>{const m=nearOnRoute(rt,e.lat,e.lon);if(m.off>(e.kind==='city'?10:e.kind==='town'?6:1.5))return;if(out.some(o=>o.name===e.name&&hav(o.lat,o.lon,e.lat,e.lon)<3))return;out.push({...e,...m})});
     rt._towns=out.sort((a,b)=>a.pos-b.pos)});return true}
