@@ -1,6 +1,8 @@
-# Road Trip Planner
+# RoadSight
 
-A single-page road trip planner that runs entirely in your browser. Add an origin, any stops, and a destination; set when each leg starts (or let it continue on arrival from the last leg); and get the forecast and road hazards for the times you'll actually be driving each stretch.
+See the weather, hazards and alerts ahead on every leg of your drive.
+
+RoadSight is a road trip risk and hazard checker that runs entirely in your browser. Add an origin, any stops, and a destination; set when each leg starts (or let it continue on arrival from the last leg); and get the forecast and road hazards for the times you'll actually be driving each stretch.
 
 ## Features
 

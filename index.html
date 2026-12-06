@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Road Trip Planner</title>
+<title>RoadSight</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
@@ -165,7 +165,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
 </head>
 <body>
 <header>
-  <div><h1>Road Trip Planner</h1><p>Route, timing, weather and hazards for each leg of your trip</p></div>
+  <div><h1>RoadSight</h1><p>See the weather, hazards and alerts ahead on every leg of your drive</p></div>
   <div class="hctl">
     <div class="seg" id="units" role="group" aria-label="Units"><button data-u="imperial">°F · mi</button><button data-u="metric">°C · km</button></div>
     <button class="btn" id="keyBtn">Traffic data</button>
@@ -1035,7 +1035,7 @@ async function tokenToTrip(tok){const raw=tok[0]==='z'?new TextDecoder().decode(
   if(legs[0].mode==='depart'&&!legs[0].dt)legs[0].dt=sample().legs[0].dt;return{stops,legs}}
 $('#shareBtn').addEventListener('click',async()=>{const tok=await tripToken();const web=/^https?:$/.test(location.protocol);
   const base=web?location.origin+location.pathname:SITE;$('#shareIn').value=base+'#trip='+tok;
-  $('#shareNote').textContent=web?'':'This link opens the online version of the planner, so it works on any phone or computer.';
+  $('#shareNote').textContent=web?'':'This link opens the online version of RoadSight, so it works on any phone or computer.';
   $('#shareCopy').textContent='Copy link';$('#shareDlg').showModal();$('#shareIn').select()});
 $('#shareCopy').addEventListener('click',async()=>{const i=$('#shareIn');try{await navigator.clipboard.writeText(i.value);$('#shareCopy').textContent='Copied'}
   catch{i.focus();i.select();try{document.execCommand('copy');$('#shareCopy').textContent='Copied'}catch{$('#shareCopy').textContent='Press Ctrl+C to copy'}}});
