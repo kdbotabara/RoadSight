@@ -11,6 +11,8 @@ A single-page road trip planner that runs entirely in your browser. Add an origi
 - **Advice panel:** a recommendation for each leg (go, delay, leave earlier, take another route or postpone), hazard-specific driving tips, breaks and a pre-trip checklist.
 - **Safer options:** alternate routes and departure times that avoid hazardous stretches, with one-click switching.
 - **Official alerts:** active US National Weather Service warnings along the route.
+- **Wildfires near the route:** current fires within 25 miles, with size, containment and distance, from the National Interagency Fire Center. They are also marked on the map.
+- **Official sources:** the agencies covering each leg, emergency services first. That means each county's sheriff, fire and emergency management, then state patrol and road reports, then National Weather Service forecast offices, with links to their pages and social accounts.
 - **Map overlays:**
   - Animated weather on the road (rain, snow, sleet, ice, fog, wind, lightning and heat haze).
   - Reported incidents.
@@ -31,7 +33,8 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Place search | [Open-Meteo Geocoding](https://open-meteo.com/), [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.org/) (OpenStreetMap data) |
 | Routing | [OSRM](https://project-osrm.org/) public demo server (OpenStreetMap data) |
 | Weather forecasts | [Open-Meteo](https://open-meteo.com/) |
-| Weather alerts | [US National Weather Service API](https://www.weather.gov/documentation/services-web-api) |
+| Weather alerts, forecast offices and counties | [US National Weather Service API](https://www.weather.gov/documentation/services-web-api) |
+| Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
 | Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
 | Crime overlay | [County Health Rankings](https://www.countyhealthrankings.org/) 2022 release: FBI Uniform Crime Reporting violent crime per 100,000 residents (2014 and 2016 average), embedded in the page |
