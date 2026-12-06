@@ -23,6 +23,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Official sources:** the agencies covering each leg, emergency services first. That means each county's sheriff, fire and emergency management, then state patrol and road reports, then National Weather Service forecast offices, with links to their pages and social accounts.
 - **Map overlays:**
   - Severe weather alert areas (toggle).
+  - Day markers on multi-day trips ("Day 1", "Day 2"…) where each day's driving starts; click one to zoom to that day.
   - Animated weather on the road (rain, snow, sleet, ice, fog, wind, lightning and heat haze).
   - Reported incidents.
   - Suggested alternate routes.

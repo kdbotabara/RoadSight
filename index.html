@@ -178,6 +178,10 @@ dialog::backdrop{background:#0008}
 @media(max-width:600px){#planDlg .pr,.pqsum{grid-template-columns:1fr 1fr}}
 
 dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
+.daymk{position:absolute;transform:translate(-50%,calc(-100% - 20px));white-space:nowrap;background:#1d4f91;color:#fff;border:2px solid #fff;border-radius:999px;padding:3px 10px 3px 8px;font:700 13px/1.2 Overpass,system-ui,sans-serif;box-shadow:0 2px 8px #0005;cursor:pointer;display:flex;gap:6px;align-items:baseline}
+.daymk span{font-weight:500;font-size:12px;opacity:.9}.daymk::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-6px;border:6px solid transparent;border-top-color:#1d4f91;border-bottom:0}
+.daymk.mid{background:#4a4f57}.daymk.mid::after{border-top-color:#4a4f57}
+.daytag{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:#1d4f91;border-radius:999px;padding:2px 8px;margin-right:6px;vertical-align:1px}
 .mk{width:28px;height:28px;border-radius:50%;background:#2a2d31;color:#fff;border:3px solid #f5c400;display:grid;place-items:center;font:800 13px Overpass,sans-serif}
 @media(max-width:900px){main{grid-template-columns:1fr}#mapwrap{position:relative;height:46vh;min-height:300px;border-left:0;border-bottom:1px solid var(--line);order:-1}}
 @media(max-width:600px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.leg{margin-left:12px;padding-left:14px}.trip{grid-template-columns:1fr 1fr}}
@@ -787,7 +791,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   if(!r||a.lat==null||b.lat==null){msg('Choose both ends of this leg to see its forecast.','mute');$('#badge'+i).innerHTML='';return}
   if(r.err){msg('No driving route found between these points yet. Check the places, or wait for routing to finish.','err');return}
   if(!isFinite(r.start)){msg('Set a departure date and time for this leg.','err');return}
-  const tzA=a.tz,tzB=b.tz,[bc,bt]=legStatus(r);$('#badge'+i).innerHTML=`<span class="badge ${bc}">${bt}</span>`;
+  const tzA=a.tz,tzB=b.tz,[bc,bt]=legStatus(r);{const dn=legDay(i);$('#badge'+i).innerHTML=`${dn?`<span class="daytag">Day ${dn}</span>`:''}<span class="badge ${bc}">${bt}</span>`}
   let h=sevBanner(i,r,tzA);
   if(r.gap!=null&&r.gap<0)h+=`<p class="err">This departure is ${dur(-r.gap/1000)} before you arrive from the previous leg. Pick a later time, or choose “Continue on arrival”.</p>`;
   else if(r.gap!=null)h+=`<p class="mute">Time at ${esc(short(a.name))} before this leg: ${dur(r.gap/1000)}.</p>`;
@@ -882,7 +886,7 @@ function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (cou
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
     L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).addTo(layer)});
   const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
-  setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev()}
+  drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev()}
 const INC_ICON=c=>c===8?'closed':[7,9].includes(c)?'works':[5,11,2,4,10].includes(c)?'wx':c===6?'jam':'acc';
 const INC_SVG={closed:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#c0261b" stroke="#fff" stroke-width="2"/><rect x="6.5" y="10.5" width="13" height="5" rx="1" fill="#fff"/></svg>',
  works:'<svg viewBox="0 0 26 26"><path d="M13 2 25 23H1Z" fill="#f28c00" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 17h9M10.5 12.5h5" stroke="#fff" stroke-width="2"/></svg>',
@@ -924,6 +928,23 @@ async function setCrime(on){crimeOn=on;store.set('rt.crime',on);renderCrimeCtl()
   catch(e){crimeOn=false;store.set('rt.crime',false);renderCrimeCtl('Could not load the county map. Check your connection and try again.')}
   finally{crimeLoading=false}}
 
+/* ---------- trip timeline on the map: where each day of driving starts ---------- */
+function tripDays(){const out=[];let base=null;
+  R.forEach((r,i)=>{if(!r||!r.coords||!isFinite(r.start)||!r.rk||!C.route[r.rk])return;const tz=S.stops[i].tz||C.tz[key(S.stops[i])]||null,ld=ms=>utcToInput(ms,tz).slice(0,10);
+    const c=r.coords,{ct}=routeCum(r.rk);let cur=ld(r.start);if(!base)base=cur;
+    if(!out.length||out[out.length-1].date!==cur)out.push({date:cur,lat:c[0][1],lon:c[0][0],leg:i,k:0,t:r.start,tz});
+    if(ld(r.arr)!==cur)for(let k=1;k<c.length;k++){const t=r.start+ct[k]*1000,d=ld(t);if(d!==cur){cur=d;out.push({date:d,lat:c[k][1],lon:c[k][0],leg:i,k,t,tz,mid:true})}}});
+  out.forEach((d,j)=>{d.n=base?dayDiff(base,d.date)+1:1;const nx=out[j+1];d.untilLeg=nx?nx.leg:R.length-1;d.untilK=nx?nx.k:null});return out}
+function legDay(i){const ds=tripDays();if(ds.length<2)return 0;let n=0;ds.forEach(d=>{if(d.leg<=i)n=d.n});return n}
+let dayLayer=null;
+function drawDays(){if(!map)return;if(!dayLayer)dayLayer=L.layerGroup().addTo(map);dayLayer.clearLayers();const ds=tripDays();if(ds.length<2)return;
+  ds.forEach((d,j)=>{const nx=ds[j+1],pts=[];let drive=0,endName='';
+    for(let i=d.leg;i<=(nx?nx.leg:R.length-1);i++){const r=R[i];if(!r||!r.coords)continue;const from=i===d.leg?d.k:0,to=nx&&i===nx.leg?nx.k:r.coords.length-1;if(to<=from&&!(i===d.leg&&!nx))continue;
+      const {ct}=routeCum(r.rk);drive+=ct[Math.max(from,to)]-ct[from];for(let k=from;k<=to;k++)pts.push([r.coords[k][1],r.coords[k][0]]);
+      endName=nx&&i===nx.leg&&nx.mid?'':short(S.stops[i+1].name)}
+    const tip=`<b>Day ${d.n}</b> · ${esc(fD(d.t,d.tz))}<br>${d.mid?'Still driving at midnight':`Leave ${esc(short(S.stops[d.leg].name))} at ${esc(fT(d.t,d.tz))}`}<br>${dur(drive)} driving${endName?` · ends at ${esc(endName)}`:''}`;
+    L.marker([d.lat,d.lon],{icon:L.divIcon({className:'',html:`<div class="daymk${d.mid?' mid':''}"><b>Day ${d.n}</b><span>${esc(fmt(d.t,d.tz,{weekday:'short'})+' '+fmt(d.t,d.tz,{day:'numeric'}))}</span></div>`,iconSize:[0,0],iconAnchor:[0,0]}),zIndexOffset:800,keyboard:true,title:`Day ${d.n}`})
+      .bindTooltip(tip,{direction:'top',offset:[0,-46]}).on('click',()=>{if(pts.length>1)map.fitBounds(pts,{padding:[50,50],maxZoom:11})}).addTo(dayLayer)})}
 /* ---------- severe weather alerts overlay ----------
    Active National Weather Service alerts rated Severe or Extreme, nationwide, refreshed every 10 minutes.
    Storm-based warnings carry their own polygon. County-based alerts use county outlines (us-atlas).
