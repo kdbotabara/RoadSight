@@ -133,6 +133,11 @@ details pre{white-space:pre-wrap;font:13px/1.45 Overpass,sans-serif;margin:8px 0
 .alt{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--ok) 10%,var(--chip));border:1px solid color-mix(in srgb,var(--ok) 35%,transparent);border-radius:8px;padding:10px 12px;margin:6px 0}
 .alt>div:first-child{display:grid;gap:2px;flex:1 1 260px}.alt small{color:var(--mute)}.alt.on{background:var(--chip);border-color:var(--line)}
 .altb{display:flex;gap:6px;flex-wrap:wrap}.altb .btn{min-height:40px;padding:6px 12px;font-size:14px}
+.srcd{background:none;border:1px solid var(--line);border-radius:10px;padding:0;margin:14px 0 6px}
+.srcd>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:10px 12px;min-height:44px;list-style:none}
+.srcd>summary::-webkit-details-marker{display:none}.srcd>summary::before{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-right:4px;align-self:center;transition:transform .2s}
+.srcd[open]>summary::before{transform:rotate(45deg)}.srch{font-weight:800;font-size:15px}.srcd[open]>summary{border-bottom:1px solid var(--line)}
+.srcd>p,.srcd>.src{margin:10px 12px}.srcd>.src{margin-bottom:12px}
 .src{display:grid;gap:10px}.src ul{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:6px}.src li{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;background:var(--chip);border-radius:8px;padding:7px 10px;font-size:15px}
 .src details.more{background:none;padding:0;margin:6px 0 0}.src details.more summary{font-weight:600;color:var(--info);font-size:14px}
 .sl{display:flex;flex-wrap:wrap;gap:4px 12px}.sl a,.hz a{color:var(--info)}
@@ -293,6 +298,7 @@ function setFold(i,min){const L=S.legs[i],c=$('#leg'+i);if(!L||!c)return;L.min=m
   const b=c.querySelector('.fold');b.setAttribute('aria-expanded',!min);b.title=min?'Show details':'Hide details';b.querySelector('.sr').textContent=`${min?'Show':'Hide'} details for leg ${i+1}`}
 $('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]');if(!f||e.target.closest('a,input,select'))return;const i=+f.dataset.fold;
   setFold(i,!S.legs[i].min);save();renderFoldBar();if(!S.legs[i].min&&f.classList.contains('mini'))$('#leg'+i).querySelector('.fold').focus()});
+$('#itin').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('details.srcd'))return;const L=S.legs[+d.dataset.src];if(L&&!!L.src!==d.open){L.src=d.open;save()}},true);
 $('#foldbar').addEventListener('click',e=>{const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
 
 /* autocomplete */
@@ -527,18 +533,20 @@ async function fetchAgencies(){const pts=[];R.forEach(r=>r&&r.samples&&r.samples
   await Promise.all([pool(zones,4,async z=>{try{const j=await getJSON('https://api.weather.gov/zones/county/'+z,{headers:{Accept:'application/geo+json'}});C.zone[z]={name:j.properties?.name||'',st:j.properties?.state||z.slice(0,2)}}catch{C.zone[z]=null}}),
     pool(offs,3,async o=>{try{const j=await getJSON('https://api.weather.gov/offices/'+o,{headers:{Accept:'application/geo+json'}});C.office[o]=j.name||o}catch{C.office[o]=null}})])}
 const gsearch=q=>'https://www.google.com/search?q='+encodeURIComponent(q);
-function agencyHTML(r,legStates){if(!r.samples.some(isUS))return'';const pts=r.samples.filter(isUS).map(p=>C.pt[p.lat.toFixed(2)+','+p.lon.toFixed(2)]);
-  let h='<h3>Official sources</h3>';if(pts.some(x=>x===undefined))return h+'<p class="mute">Finding the agencies that cover this leg…</p>';
+function agencyHTML(r,legStates,li){if(!r.samples.some(isUS))return'';const pts=r.samples.filter(isUS).map(p=>C.pt[p.lat.toFixed(2)+','+p.lon.toFixed(2)]);
+  if(pts.some(x=>x===undefined))return '<h3>Official sources</h3><p class="mute">Finding the agencies that cover this leg…</p>';let h='';
   const cos=[],offs=[];pts.forEach(x=>{if(!x)return;if(x.county&&C.zone[x.county]&&!cos.some(c=>c.id===x.county))cos.push({id:x.county,...C.zone[x.county]});if(x.cwa&&!offs.includes(x.cwa))offs.push(x.cwa)});
   const sts=[...new Set([...cos.map(c=>c.st),...legStates.map(ST_NAME)].filter(Boolean))];
   const a=(href,t)=>`<a href="${esc(href)}" target="_blank" rel="noopener">${esc(t)}</a>`;
   const unit=st=>st==='LA'?'Parish':st==='AK'?'Borough':'County';
+  const pl=(n,one,many)=>n?n+' '+(n===1?one:many):'';
+  const sum=[pl(cos.length,'county','counties'),pl(sts.length,'state','states'),pl(offs.length,'weather office','weather offices')].filter(Boolean).join(' · ');
   h+='<p class="mute">Agencies that cover this leg, emergency services first. Their websites and social media accounts post the latest closures, fires and emergencies. Local links open a web search; the agency’s own pages are usually the top results.</p><div class="src">';
   const coLi=c=>{const n=`${c.name} ${unit(c.st)}, ${c.st}`;return `<li><span>${esc(n)}</span><span class="sl">${a(gsearch(`${c.name} ${unit(c.st)} ${US_ST[c.st]||c.st} Sheriff's Office`),'Sheriff')}${a(gsearch(`${c.name} ${unit(c.st)} ${US_ST[c.st]||c.st} fire department`),'Fire')}${a(gsearch(`${c.name} ${unit(c.st)} ${US_ST[c.st]||c.st} emergency management alerts`),'Emergency management')}</span></li>`};
   if(cos.length)h+=`<div><b>Local emergency services</b> <span class="mute">${cos.length} ${cos.length===1?'county':'counties'} along the way</span><ul>${cos.slice(0,5).map(coLi).join('')}</ul>${cos.length>5?`<details class="more"><summary>Show ${cos.length-5} more</summary><ul>${cos.slice(5).map(coLi).join('')}</ul></details>`:''}</div>`;
   if(sts.length)h+=`<div><b>State roads and patrol</b><ul>${sts.map(st=>`<li><span>${esc(US_ST[st]||st)}</span><span class="sl">${PATROL[st]?a(gsearch(PATROL[st]),PATROL[st]):''}${DOT[US_ST[st]]?a(DOT[US_ST[st]],'Road report'):''}</span></li>`).join('')}</ul></div>`;
   if(offs.length)h+=`<div><b>Weather</b><ul>${offs.map(o=>`<li><span>National Weather Service ${esc(C.office[o]||o)}</span><span class="sl">${a('https://www.weather.gov/'+o.toLowerCase(),'Forecast office page')}</span></li>`).join('')}</ul></div>`;
-  return h+'</div>'}
+  return `<details class="srcd" data-src="${li}" ${S.legs[li]?.src?'open':''}><summary><span class="srch">Official sources</span><span class="mute">${esc(sum||'Agencies covering this leg')}</span></summary>${h}</div></details>`}
 async function fetchAlerts(seq){const pts=[];R.forEach(r=>r&&r.samples.forEach(p=>{if(isUS(p)){const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);if(!(k in C.alerts)&&!pts.some(q=>q.ak===k))pts.push({...p,ak:k})}}));
   await pool(pts,4,async p=>{try{const j=await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`,{headers:{Accept:'application/geo+json'}});
     C.alerts[p.ak]=(j.features||[]).map(f=>f.properties)}catch{C.alerts[p.ak]=null}})}
@@ -679,7 +687,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
       <p><b>${esc(x.headline||'')}</b></p><pre>${esc(x.description||'')}${x.instruction?'\n\n'+esc(x.instruction):''}</pre></details>`).join('')
       :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
   const legStates=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
-  h+=fireHTML(r,tzA)+agencyHTML(r,legStates);
+  h+=fireHTML(r,tzA)+agencyHTML(r,legStates,i);
   const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travel_mode=driving`;
   const hzAll=grp(r.samples);h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:hzAll,rel,al,rush,hol,legStates,nm}));
   // collapsed view: only what matters at a glance
