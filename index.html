@@ -161,6 +161,12 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);c
 #sharedBar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--sign) 22%,var(--paper));border:1px solid var(--sign);border-radius:10px;padding:10px 12px;margin:0 0 12px}
 #sharedBar[hidden]{display:none}#sharedBar .btn{min-height:40px}
 dialog::backdrop{background:#0008}
+.spin,#status.busy::before{display:inline-block;width:14px;height:14px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;margin-right:7px;opacity:.8;flex:none}
+#status.busy::before{content:"";border-color:var(--info);border-right-color:transparent}
+@media(prefers-reduced-motion:no-preference){.spin,#status.busy::before{animation:spin .8s linear infinite}}@keyframes spin{to{transform:rotate(360deg)}}
+.pqsteps{list-style:none;padding:0;margin:8px 0}.pqsteps li{display:flex;align-items:center;gap:2px;margin:6px 0;color:var(--mute)}.pqsteps li.now{color:var(--ink);font-weight:600}
+.pqsteps .ok{display:inline-grid;place-items:center;width:14px;height:14px;margin-right:7px;color:var(--ok);font-weight:800;font-size:13px}
+.pqbig{display:flex;align-items:center;gap:12px;margin:6px 0 4px}.pqbig .spin{width:28px;height:28px;border-width:3px;color:var(--info);margin:0}
 #planDlg{max-width:640px;max-height:calc(100vh - 32px);overflow:auto;overflow-x:hidden}
 #planDlg .pf{margin:0 0 12px;position:relative}#planDlg label{display:block;font-weight:600;margin-bottom:4px}#planDlg label small,#planDlg .pf>small{font-weight:400;color:var(--mute)}
 #planDlg .pr{display:grid;grid-template-columns:1fr 1fr;gap:12px}#planDlg fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:8px 12px 10px}#planDlg legend{font-weight:700;padding:0 4px}
@@ -266,7 +272,7 @@ async function getJSON(url,opt={},ms=25000){const ac=new AbortController();const
   if(opt.signal)opt.signal.addEventListener('abort',()=>ac.abort());
   try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok){let why='';try{const j=await r.json();why=j.reason||j.message||''}catch{}const e=new Error(why||'HTTP '+r.status);e.status=r.status;throw e}return await r.json()}finally{clearTimeout(t)}}
 /* Open-Meteo: wait out a per-minute limit once; report daily/hourly limits plainly */
-async function omJSON(url,ms){try{return await getJSON(url,{},ms)}catch(e){if(e.status===429&&/minut/i.test(e.message)){status('Weather service is busy; trying again in a minute…');await sleep(61000);return await getJSON(url,{},ms)}throw e}}
+async function omJSON(url,ms){try{return await getJSON(url,{},ms)}catch(e){if(e.status===429&&/minut/i.test(e.message)){status('Weather service is busy; trying again in a minute…',true);await sleep(61000);return await getJSON(url,{},ms)}throw e}}
 const wxErrText=e=>e.status===429||/limit/i.test(e.message)?'the free weather service’s usage limit was reached ('+e.message.replace(/\.$/,'')+')':'the weather service could not be reached ('+e.message+')';
 let WXERR=null,CLIMERR=null;
 async function pool(items,n,fn){const out=new Array(items.length);let i=0;
@@ -355,7 +361,7 @@ function renderFoldBar(){const n=S.legs.length,m=S.legs.filter(L=>L.min).length;
   $('#foldbar').innerHTML=n>1?`<span class="mute">${n} legs${m?` · ${m} collapsed`:''}</span><button class="btn" data-foldall="1" ${m===n?'disabled':''}>Collapse all</button><button class="btn" data-foldall="0" ${m===0?'disabled':''}>Expand all</button>`:''}
 function setFold(i,min){const L=S.legs[i],c=$('#leg'+i);if(!L||!c)return;L.min=min;c.classList.toggle('min',min);
   const b=c.querySelector('.fold');b.setAttribute('aria-expanded',!min);b.title=min?'Show details':'Hide details';b.querySelector('.sr').textContent=`${min?'Show':'Hide'} details for leg ${i+1}`}
-$('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]');if(!f||e.target.closest('a,input,select,button'))return;const i=+f.dataset.fold;
+$('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]'),ctl=e.target.closest('a,input,select,button');if(!f||(ctl&&!ctl.matches('[data-fold]')))return;const i=+f.dataset.fold;
   setFold(i,!S.legs[i].min);save();renderFoldBar();if(!S.legs[i].min&&f.classList.contains('mini'))$('#leg'+i).querySelector('.fold').focus()});
 $('#itin').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('details.srcd'))return;const L=S.legs[+d.dataset.src];if(L&&!!L.src!==d.open){L.src=d.open;save()}},true);
 $('#foldbar').addEventListener('click',e=>{const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
@@ -401,31 +407,31 @@ let chT;function changed(){save();clearTimeout(chT);chT=setTimeout(async()=>{com
 
 /* ---------- planning ---------- */
 let planSeq=0;
-const status=t=>$('#status').textContent=t;
+const status=(t,busy)=>{const e=$('#status');e.classList.toggle('busy',!!busy);e.textContent=t};
 async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter(s=>s.lat!=null);
   drawMap();if(ready.length<2){status('Pick an origin and a destination to start.');return}
   try{
-    status('Finding time zones…');
+    status('Finding time zones…',true);
     const need=st.filter(s=>s.lat!=null&&!s.tz);
     if(need.length){const j=await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${need.map(s=>s.lat).join(',')}&longitude=${need.map(s=>s.lon).join(',')}&timezone=auto&forecast_days=1&current=temperature_2m`);
       const arr=Array.isArray(j)?j:[j];need.forEach((s,k)=>{s.tz=arr[k]?.timezone||null;C.tz[key(s)]=s.tz});save()}
     if(seq!==planSeq)return;
-    status('Routing…');
+    status('Routing…',true);
     await pool(S.legs.map((_,i)=>i),3,async i=>{const a=st[i],b=st[i+1];if(a.lat==null||b.lat==null)return;const v=legVia(i),k=routeKey(a,b,v);if(C.route[k])return;
       C.route[k]=(await osrm(v?[a,v,b]:[a,b])).routes[0]}).catch(()=>{});
     if(seq!==planSeq)return;
     compute();renderItin();drawMap();
-    status('Getting forecasts…');
+    status('Getting forecasts…',true);
     WXERR=await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]));
-    if(seq!==planSeq)return;compute();if(climNeeded().length){status('Looking up past years’ weather for dates beyond the forecast…');await fetchClim()}
+    if(seq!==planSeq)return;compute();if(climNeeded().length){status('Looking up past years’ weather for dates beyond the forecast…',true);await fetchClim()}
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
-    status('Checking weather alerts and places…');
+    status('Checking weather alerts and places…',true);
     await Promise.all([fetchAlerts(seq),fetchNames(seq),fetchTraffic(seq),fetchFires(),fetchAgencies(),fetchSevere()]);
     await sevPrepare();
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();sevAutoCheck();
-    await findAlts();if(seq!==planSeq)return;
+    status('Looking for safer routes and times where needed…',true);await findAlts();if(seq!==planSeq)return;
     status(WXERR||CLIMERR?'Some weather could not be loaded: '+(WXERR||CLIMERR)+'. Legs without weather are marked; try again later.':'Updated '+fmt(Date.now(),null,{hour:'numeric',minute:'2-digit'})+'. Forecasts change; check again close to departure.');
   }catch(e){status('Something went wrong: '+e.message+'. Check your connection and try again.');}}
 
@@ -539,6 +545,7 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   if(A&&A.busy&&worst.length){cls='warn';head='Checking for a safer way…';why='Looking at other roads and departure times for this leg.'}
   else if(sev>=3){cls='bad';head=best?`Recommended: ${best.txt}`:(v?'Hazardous even on the safer route':'Hazardous: postpone this leg if you can')}
   else if(sev>=2){cls='warn';head=best?`Consider: ${best.txt}`:'Go, but drive with extra care'}
+  else if(legLoading(r)){cls='na';head='Checking the weather for this leg…';why='Forecasts and alerts are still loading.'}
   else{cls='ok';head='Good to go';why='No serious weather hazards are forecast for this leg.'}
   const allHist=r.samples.every(p=>p.w?.clim);
   if(allHist&&!(sev>=3)){const nm2=[...new Set(worst.map(g=>g.t.replace(/ (likely|possible|common)$/,'').toLowerCase()))],c=r.samples.find(p=>p.w?.clim).w,mon=fmt(r.start,tzA,{month:'long'});
@@ -550,7 +557,7 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
     (best?` ${best.kind==='time'?'Changing when you drive':'A different road'} avoids most of it.`:(A&&!A.none&&!A.busy&&!v?' No nearby road or departure time within 12 hours clearly avoids it.':''));
   else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':'An official weather alert covers part of your route (see below).';
   r.adv={cls,head};
-  let h=`<div class="adv ${cls}"><div class="vh"><span class="dot"></span><b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}${r.hist?'<p class="histnote">Based on historical weather, not a forecast. For information only; actual conditions on your trip may be different.</p>':''}`;
+  let h=`<div class="adv ${cls}"><div class="vh">${cls==='na'&&legLoading(r)?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}<b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}${r.hist?'<p class="histnote">Based on historical weather, not a forecast. For information only; actual conditions on your trip may be different.</p>':''}`;
   const opts=altHTML(i,r,best&&best.kind==='time');if(opts)h+=`<h4>Your options</h4>${opts}`;
   // on-the-road tips
   const tips=[];x.hz.forEach(g=>{const t=TIPS[g.t]||TIPS[TIPS_ALIAS[g.t]];if(t)tips.push([g.s,g.t,t])});
@@ -596,7 +603,7 @@ const legFires=r=>(r&&r.rk&&C.fire[r.rk])||[];
 const farOut=r=>r.start-Date.now()>14*864e5;
 const fireRisk=(r,km)=>farOut(r)?[]:legFires(r).filter(f=>f.active&&f.off<=km);
 function fireHTML(r,tz){if(!r.samples.some(isUS))return'';const F=C.fire[r.rk];let h='<h3>Wildfires near the route</h3>';
-  if(F===undefined)return h+'<p class="mute">Checking the national wildfire map…</p>';if(F===null)return h+'<p class="mute">Could not reach the national wildfire map right now.</p>';
+  if(F===undefined)return h+'<p class="mute"><span class="spin" aria-hidden="true"></span>Checking the national wildfire map…</p>';if(F===null)return h+'<p class="mute">Could not reach the national wildfire map right now.</p>';
   const rl=units==='imperial'?'25 mi':'40 km';if(!F.length)return h+`<p class="mute">No wildfires reported within ${rl} of this leg.</p>`;
   return h+'<ul class="hz">'+F.slice(0,8).map(f=>`<li class="s${f.active?(f.off<=8?3:2):1}"><div><b>${esc(f.name)} Fire</b> — ${f.off<.8?'at the route':U.dist(f.off*1000)+' from the route'}, ${f.km<1.5?'near the start':U.dist(f.km*1000)+' in'}
     <small>${f.acres?Math.round(f.acres).toLocaleString()+' acres · ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}${f.active||f.pct===100?'':' · declared contained'}${f.county?' · '+esc(f.county)+' County, '+esc(f.st):''}${f.found?' · started '+esc(fD(f.found,tz)):''}${f.upd?' · updated '+esc(fD(f.upd,tz)):''}
@@ -614,7 +621,7 @@ async function fetchAgencies(){const pts=[];R.forEach(r=>r&&r.samples&&r.samples
     pool(offs,3,async o=>{try{const j=await getJSON('https://api.weather.gov/offices/'+o,{headers:{Accept:'application/geo+json'}});C.office[o]=j.name||o}catch{C.office[o]=null}})])}
 const gsearch=q=>'https://www.google.com/search?q='+encodeURIComponent(q);
 function agencyHTML(r,legStates,li){if(!r.samples.some(isUS))return'';const pts=r.samples.filter(isUS).map(p=>C.pt[p.lat.toFixed(2)+','+p.lon.toFixed(2)]);
-  if(pts.some(x=>x===undefined))return '<h3>Official sources</h3><p class="mute">Finding the agencies that cover this leg…</p>';let h='';
+  if(pts.some(x=>x===undefined))return '<h3>Official sources</h3><p class="mute"><span class="spin" aria-hidden="true"></span>Finding the agencies that cover this leg…</p>';let h='';
   const cos=[],offs=[];pts.forEach(x=>{if(!x)return;if(x.county&&C.zone[x.county]&&!cos.some(c=>c.id===x.county))cos.push({id:x.county,...C.zone[x.county]});if(x.cwa&&!offs.includes(x.cwa))offs.push(x.cwa)});
   const sts=[...new Set([...cos.map(c=>c.st),...legStates.map(ST_NAME)].filter(Boolean))];
   const a=(href,t)=>`<a href="${esc(href)}" target="_blank" rel="noopener">${esc(t)}</a>`;
@@ -777,10 +784,12 @@ const US_ST={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California'
 const DOT={Alabama:'https://algotraffic.com',Alaska:'https://511.alaska.gov',Arizona:'https://www.az511.gov',Arkansas:'https://www.idrivearkansas.com',California:'https://quickmap.dot.ca.gov',Colorado:'https://www.cotrip.org',Connecticut:'https://ctroads.org',Florida:'https://fl511.com',Georgia:'https://511ga.org',Hawaii:'https://goakamai.org',Idaho:'https://511.idaho.gov',Illinois:'https://www.gettingaroundillinois.com',Indiana:'https://511in.org',Iowa:'https://511ia.org',Kansas:'https://www.kandrive.gov',Kentucky:'https://goky.ky.gov',Louisiana:'https://511la.org',Maine:'https://newengland511.org',Maryland:'https://chart.maryland.gov',Massachusetts:'https://mass511.com',Minnesota:'https://511mn.org',Mississippi:'https://www.mdottraffic.com',Missouri:'https://traveler.modot.org/map/',Montana:'https://www.mdt.mt.gov/travinfo/',Nebraska:'https://511.nebraska.gov',Nevada:'https://www.nvroads.com','New Hampshire':'https://newengland511.org','New Jersey':'https://511nj.org','New Mexico':'https://nmroads.com','New York':'https://511ny.org','North Carolina':'https://drivenc.gov','North Dakota':'https://travel.dot.nd.gov',Ohio:'https://www.ohgo.com',Oklahoma:'https://oktraffic.org',Oregon:'https://www.tripcheck.com',Pennsylvania:'https://www.511pa.com','South Carolina':'https://www.511sc.org','South Dakota':'https://sd511.org',Tennessee:'https://smartway.tn.gov',Texas:'https://drivetexas.org',Utah:'https://udottraffic.utah.gov',Vermont:'https://newengland511.org',Virginia:'https://511.vdot.virginia.gov',Washington:'https://wsdot.com/travel/real-time/map/','West Virginia':'https://wv511.org',Wisconsin:'https://511wi.gov',Wyoming:'https://www.wyoroad.info'};
 function stateOf(s){if(s.cc!=='US'&&!/United States/.test(s.name||''))return null;const parts=(s.name||'').split(',').map(x=>x.trim());
   for(const x of parts){if(DOT[x]||Object.values(US_ST).includes(x))return x;const m=/^([A-Z]{2})(\s+\d{5})?$/.exec(x);if(m&&US_ST[m[1]])return US_ST[m[1]]}return null}
+const legLoading=r=>!!r&&!!r.samples&&r.samples.some(p=>!p.miss&&(!p.w||(p.w.out&&!p.w.clim)));
 function legStatus(r){let mx=0;r.samples.forEach(p=>p.haz.forEach(h=>mx=Math.max(mx,h.s)));
   const al=legAlerts(r);if(al.some(a=>/Extreme|Severe/.test(a.severity)))mx=Math.max(mx,3);else if(al.length)mx=Math.max(mx,2);legIncidents(r).forEach(x=>mx=Math.max(mx,incSev(x)));if(fireRisk(r,8).length)mx=Math.max(mx,2);
   if(legSevere(r).length)return['b-bad','Severe weather alert'];
   if(r.legP&&(r.legP.snow>=.35||r.legP.ice>=.15))mx=Math.max(mx,2);
+  if(mx<2&&legLoading(r))return['b-na','Checking weather…',1];
   if(r.miss&&mx<2)return['b-na',r.miss===r.samples.length?'No weather data':'Weather incomplete'];
   if(r.hist&&r.samples.every(p=>p.w?.clim)&&!al.length)return mx>=2?['b-warn','Typically: caution']:['b-ok','Typically fine'];
   return mx>=3?['b-bad','Hazardous']:mx>=2?['b-warn','Use caution']:['b-ok','Good to go']}
@@ -792,7 +801,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   if(!r||a.lat==null||b.lat==null){msg('Choose both ends of this leg to see its forecast.','mute');$('#badge'+i).innerHTML='';return}
   if(r.err){msg('No driving route found between these points yet. Check the places, or wait for routing to finish.','err');return}
   if(!isFinite(r.start)){msg('Set a departure date and time for this leg.','err');return}
-  const tzA=a.tz,tzB=b.tz,[bc,bt]=legStatus(r);{const dn=legDay(i);$('#badge'+i).innerHTML=`${dn?`<span class="daytag">Day ${dn}</span>`:''}<span class="badge ${bc}">${bt}</span>`}
+  const tzA=a.tz,tzB=b.tz,[bc,bt,busy]=legStatus(r);{const dn=legDay(i);$('#badge'+i).innerHTML=`${dn?`<span class="daytag">Day ${dn}</span>`:''}<span class="badge ${bc}">${busy?'<span class="spin" aria-hidden="true"></span>':''}${bt}</span>`}
   let h=sevBanner(i,r,tzA);
   if(r.gap!=null&&r.gap<0)h+=`<p class="err">This departure is ${dur(-r.gap/1000)} before you arrive from the previous leg. Pick a later time, or choose “Continue on arrival”.</p>`;
   else if(r.gap!=null)h+=`<p class="mute">Time at ${esc(short(a.name))} before this leg: ${dur(r.gap/1000)}.</p>`;
@@ -801,14 +810,14 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
    <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div><!--ADV-->`;
   h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)];const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
     const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
-    if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?'Forecast didn’t load':'Loading…'}</div></div>`;
-    if(w.out)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?(C.clim[climKey(p)]===null?'No history for this spot':'Past years didn’t load'):'Loading past years…'}</div></div>`;
+    if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?'Forecast didn’t load':'<span class="spin" aria-hidden="true"></span>Loading…'}</div></div>`;
+    if(w.out)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?(C.clim[climKey(p)]===null?'No history for this spot':'Past years didn’t load'):'<span class="spin" aria-hidden="true"></span>Loading past years…'}</div></div>`;
     if(w.clim)return `<div class="cell clim s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div><span class="htag">Typical</span>
      <div class="tmp">${U.temp(w.temp)}</div><div class="mute">lows ${U.temp(w.tLo)} · highs ${U.temp(w.tHi)}</div><div>${w.pSnow>=.05?'Snow '+pc(w.pSnow)+' of days':'Rain '+pc(w.pWet)+' of days'}</div></div>`;
     return `<div class="cell s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div>
      <div class="tmp">${U.temp(w.temp)}</div><div>${esc(WMO[w.code]||'—')}</div><div class="mute">${w.pop??0}% precip · ${U.wind(w.ws)}</div></div>`}).join('')+'</div>';
   if(r.hist){const c=r.samples.find(p=>p.w?.clim).w,all=r.samples.every(p=>p.w?.clim);h+=`<div class="hist" role="note"><b>Historical averages, not a forecast</b><p>${all?'This leg is':'Part of this leg is'} beyond the 16-day forecast, so ${all?'it shows':'those points show'} typical conditions for the same dates (give or take 3 days) over the past 10 years (${c.yrs}).${r.legP?` On those past days, snow fell somewhere along this leg ${pc(r.legP.snow)} of the time, and rain or snow ${pc(Math.max(r.legP.wet,r.legP.snow))} of the time.`:''} This is for planning only and may not match actual conditions on your trip. Check back within about two weeks of departure for a real forecast.</p></div>`}
-  else if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">Part of this leg is beyond the 16-day forecast (it runs to ${fD(last,tzA)}). Looking up past years’ weather for it…</p>`}
+  else if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">${r.miss?'':'<span class="spin" aria-hidden="true"></span>'}Part of this leg is beyond the 16-day forecast (it runs to ${fD(last,tzA)}). Looking up past years’ weather for it…</p>`}
   const rush=rushFlags(r,tzA),hol=holiday(r.start,tzA);
   const nm=p=>C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(p.km)+' in';
   const grp=pts=>{const G={};pts.forEach(p=>p.haz.forEach(x=>{if(x.t==='Driving after dark')return;(G[x.t]=G[x.t]||{...x,pts:[]}).pts.push(p);if(x.s>G[x.t].s){G[x.t].s=x.s;G[x.t].why=x.why}}));return Object.values(G).sort((x,y)=>y.s-x.s)};
@@ -830,7 +839,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
       return `<div class="road"><div class="rh"><span class="shield${/^I-/.test(g.label)?' int':g.isRef?' ref':''}">${esc(g.label)}</span><span class="mute">${g.dist?U.dist(g.dist)+' · ':''}${esc(when)}</span>${(()=>{const nd=sv<2&&g.other==null&&r.samples.some(p=>p.road===g.label&&p.miss);return `<span class="badge ${nd?'b-na':sv>=3?'b-bad':sv>=2?'b-warn':'b-ok'}">${nd?'No data':sv>=3?'Problems':sv>=2?'Caution':'Clear'}</span>`})()}</div>
        ${hz.length||ii.length?'<ul class="hz">'+ii.sort((x,y)=>incSev(y)-incSev(x)).slice(0,8).map(incLi).join('')+hz.map(hzLi).join('')+'</ul>':''}</div>`}).join('')+'</div>'}
   if(!tomKey)h+=`<p class="mute">Conditions above come from the weather forecast. To also pull reported closures, crashes, ice, flooding and roadworks on these roads automatically, add a free TomTom key. <button class="add" data-key="1" style="margin:0">Add a key</button></p>`;
-  else if(!inc)h+='<p class="mute">Checking reported closures and incidents… (if this stays, check your TomTom key)</p>';
+  else if(!inc)h+='<p class="mute"><span class="spin" aria-hidden="true"></span>Checking reported closures and incidents… (if this stays, check your TomTom key)</p>';
   else h+=`<p class="mute">Reported incidents are live now plus scheduled roadworks${rel.length?'':'; none are reported on these roads'}. They can change before you get there.</p>`;
   h+=scLegHTML(r);
   // alerts
@@ -839,7 +848,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
     h+=al.length?al.map(x=>`<details><summary><span class="badge ${/Extreme|Severe/.test(x.severity)?'b-bad':'b-warn'}">${esc(x.severity)}</span> ${esc(x.event)}</summary>
       <p class="mute">${esc(x.areaDesc)}<br>${x.onset||x.effective?'From '+esc(fDT(Date.parse(x.onset||x.effective),tzA)):''}${x.ends||x.expires?' until '+esc(fDT(Date.parse(x.ends||x.expires),tzA)):''}</p>
       <p><b>${esc(x.headline||'')}</b></p><pre>${esc(x.description||'')}${x.instruction?'\n\n'+esc(x.instruction):''}</pre></details>`).join('')
-      :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
+      :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'<span class="spin" aria-hidden="true"></span>Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
   const legStates=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
   h+=fireHTML(r,tzA)+agencyHTML(r,legStates,i);
   const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travel_mode=driving`;
@@ -854,7 +863,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
   const ad=r.adv||{cls:'ok',head:'Good to go'};
   mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
-    ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}"><span class="dot"></span>${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
+    ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}">${legLoading(r)&&ad.cls==='na'?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
   h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
   el.innerHTML=h}
 function renderTrip(){renderPlanSum();const ok=R.filter(r=>r&&!r.err&&isFinite(r.start));if(ok.length<1||ok.length!==S.legs.length){$('#tripsum').innerHTML='';return}
@@ -1441,9 +1450,13 @@ function readQ(){const num=id=>{const v=$('#'+id).value.trim();return v===''?nul
 let planSeq2=0;
 async function goPlanner(){const {errs,q}=readQ();if(errs.length){$('#pqErr').textContent=errs.join(' ');return}
   const seq=++planSeq2;$('#planForm').hidden=true;const out=$('#pqOut');out.hidden=false;
-  out.innerHTML='<h2 style="margin-top:0">Planning your trip</h2><p class="mute" id="pqSay" role="status">Starting…</p>';
-  let res;try{res=await runPlanner(q,t=>{if(seq===planSeq2&&$('#pqSay'))$('#pqSay').textContent=t})}catch(e){res={probs:['Something went wrong while planning: '+e.message+'. Check your connection and try again.']}}
-  if(seq!==planSeq2)return;PL.res=res;out.innerHTML=planResultHTML(res);$('#pqOut h2')?.focus()}
+  const steps=[],t0=Date.now();
+  const draw=()=>{if(seq!==planSeq2||!$('#pqSteps'))return;$('#pqSteps').innerHTML=steps.map((t,i)=>i<steps.length-1?`<li><span class="ok" aria-hidden="true">✓</span>${esc(t.replace(/…$/,''))}</li>`:`<li class="now"><span class="spin" aria-hidden="true"></span>${esc(t)}</li>`).join('');
+    const s=Math.round((Date.now()-t0)/1000);$('#pqTime').textContent=s>=5?`${s} seconds so far. Long trips can take a minute or two.`:''};
+  out.innerHTML=`<div class="pqbig"><span class="spin" aria-hidden="true"></span><h2 style="margin:0">Planning your trip</h2></div><p class="sr" role="status" id="pqSay"></p><ul class="pqsteps" id="pqSteps"></ul><p class="mute" id="pqTime"></p>`;
+  const tick=setInterval(draw,1000);
+  let res;try{res=await runPlanner(q,t=>{if(seq!==planSeq2)return;steps.push(t);$('#pqSay').textContent=t;draw()})}catch(e){res={probs:['Something went wrong while planning: '+e.message+'. Check your connection and try again.']}}
+  clearInterval(tick);if(seq!==planSeq2)return;PL.res=res;out.innerHTML=planResultHTML(res);$('#pqOut h2')?.focus()}
 function planResultHTML(res){const back='<button class="btn" type="button" data-pq="back">Change answers</button>';
   if(res.probs.length)return `<h2 tabindex="-1" style="margin-top:0">This trip isn’t possible as entered</h2><div class="pqbad"><ul>${res.probs.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>
     ${res.filled?.length?`<p class="mute">Filled in for you: ${esc(res.filled.join('; '))}.</p>`:''}<div class="links" style="justify-content:flex-end">${back}</div>`;
@@ -1484,7 +1497,7 @@ function renderPlanSum(){const el=$('#planSum');if(!el)return;const p=S.plan;if(
   const att=R.map((r,i)=>{if(!r||r.err||!r.samples)return null;const [c,t]=legStatus(r);return /bad|warn/.test(c)?{i,c,t}:null}).filter(Boolean);
   el.innerHTML=`<details class="plansum" ${S.planOpen===false?'':'open'}><summary><b>Planned trip</b><span class="mute">${esc(p.label)} · ${esc(p.pref)} route ${esc(p.route)} · ${p.days} day${p.days>1?'s':''}</span></summary>
    ${p.avoid.length?`<p>Avoiding ${esc(p.avoid.join(', '))}.</p>`:''}${p.notes.length?`<ul>${p.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
-   ${att.length?`<p><b>Legs that need attention</b></p><ul class="pqatt">${att.map(a=>`<li><span class="badge ${a.c}">${esc(a.t)}</span> <a href="#leg${a.i}" data-goleg="${a.i}">Leg ${a.i+1}: ${esc(short(S.stops[a.i].name))} → ${esc(short(S.stops[a.i+1].name))}</a></li>`).join('')}</ul><p class="mute">Open a leg to see its advice, other routes and departure times.</p>`:R.length&&R.every(r=>r&&r.samples)?'<p>No legs need special attention right now.</p>':''}
+   ${att.length?`<p><b>Legs that need attention</b></p><ul class="pqatt">${att.map(a=>`<li><span class="badge ${a.c}">${esc(a.t)}</span> <a href="#leg${a.i}" data-goleg="${a.i}">Leg ${a.i+1}: ${esc(short(S.stops[a.i].name))} → ${esc(short(S.stops[a.i+1].name))}</a></li>`).join('')}</ul><p class="mute">Open a leg to see its advice, other routes and departure times.</p>`:R.length&&R.some(legLoading)?'<p class="mute"><span class="spin" aria-hidden="true"></span>Checking weather along each leg…</p>':R.every(r=>r&&r.samples)?'<p>No legs need special attention right now.</p>':''}
    <div class="links"><button class="btn" data-replan="1">Plan again</button></div></details>`}
 
 pqAuto('pqO');pqAuto('pqD');
