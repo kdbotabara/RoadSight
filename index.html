@@ -50,7 +50,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .sw.heat{background:repeating-linear-gradient(90deg,#f0781e 0 1.5px,transparent 1.5px 4px)}.sw.incs{background:#c0261b;border-radius:50%;width:12px}
 .inc{width:26px;height:26px;filter:drop-shadow(0 1px 2px #0006)}.inc svg{width:100%;height:100%;display:block}
 @media(prefers-reduced-motion:no-preference){.inc.pulse::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #c0261b;animation:pl 1.6s ease-out infinite}@keyframes pl{to{transform:scale(1.8);opacity:0}}}
-.inc{position:relative}
+.inc{position:relative}.swc svg{width:16px;height:16px;display:block}
 #map .crctl{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;max-width:250px;font:13px/1.4 Overpass,system-ui,sans-serif}
 .crctl button{display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:8px 12px;min-height:40px;font-weight:600;font-size:14px;width:100%}
 .crctl .tg{width:30px;height:18px;border-radius:9px;background:var(--line);position:relative;flex:none;transition:background .2s}
@@ -428,7 +428,7 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
     status('Checking weather alerts and places…',true);
     await Promise.all([fetchAlerts(seq),fetchNames(seq),fetchTraffic(seq),fetchFires(),fetchAgencies(),fetchSevere()]);
-    await sevPrepare();
+    await Promise.all([sevPrepare(),fetchWZ(seq)]);
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();sevAutoCheck();
     status('Looking for safer routes and times where needed…',true);await findAlts();if(seq!==planSeq)return;
@@ -542,26 +542,30 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   const where=g=>{const f=g.pts[0],l=g.pts[g.pts.length-1],tz=f.w?.tz||tzA;return f===l?`around ${fT(f.eta,tz)} near ${x.nm(f)}`:`from ${fT(f.eta,tz)} near ${x.nm(f)} to ${fT(l.eta,l.w?.tz||tz)} near ${x.nm(l)}`};
   const worst=x.hz.filter(g=>g.s>=2);
   let cls,head,why='';
-  if(A&&A.busy&&worst.length){cls='warn';head='Checking for a safer way…';why='Looking at other roads and departure times for this leg.'}
+  const wks=Math.max(0,...(x.wk||[]).map(wzSev));
+  if(!(A&&A.busy&&worst.length)&&wks>=3&&sev<3){cls='bad';head='Road closed for construction on your route: plan a detour';why='A full construction closure is in place when you pass (see Construction and closures below). Check the detour on the state road report before you leave.'}
+  else if(sev<2&&wks>=2){cls='warn';head='Construction closure near your travel time';why='A closure or detour is scheduled close to when you pass (see Construction and closures below).'}
+  else if(A&&A.busy&&worst.length){cls='warn';head='Checking for a safer way…';why='Looking at other roads and departure times for this leg.'}
   else if(sev>=3){cls='bad';head=best?`Recommended: ${best.txt}`:(v?'Hazardous even on the safer route':'Hazardous: postpone this leg if you can')}
   else if(sev>=2){cls='warn';head=best?`Consider: ${best.txt}`:'Go, but drive with extra care'}
   else if(legLoading(r)){cls='na';head='Checking the weather for this leg…';why='Forecasts and alerts are still loading.'}
   else{cls='ok';head='Good to go';why='No serious weather hazards are forecast for this leg.'}
   const allHist=r.samples.every(p=>p.w?.clim);
-  if(allHist&&!(sev>=3)){const nm2=[...new Set(worst.map(g=>g.t.replace(/ (likely|possible|common)$/,'').toLowerCase()))],c=r.samples.find(p=>p.w?.clim).w,mon=fmt(r.start,tzA,{month:'long'});
+  if(allHist&&!(sev>=3)&&wks<2){const nm2=[...new Set(worst.map(g=>g.t.replace(/ (likely|possible|common)$/,'').toLowerCase()))],c=r.samples.find(p=>p.w?.clim).w,mon=fmt(r.start,tzA,{month:'long'});
     if(nm2.length){cls='warn';head=`In past years, ${nm2.slice(0,2).join(' and ')} ${nm2.length>1?'were':'was'} common here in ${mon}`}else{cls='ok';head=`In past years, conditions here in ${mon} were usually fine`}
     const lp=r.legP;if(lp&&lp.snow>=.35&&!nm2.includes('snow')){cls='warn';head=`In past years, snow often fell somewhere along this leg in ${mon}`}
     why=`Typically ${U.temp(Math.min(...r.samples.map(p=>p.w.temp)))} to ${U.temp(Math.max(...r.samples.map(p=>p.w.temp)))} along the way at your driving times.${lp&&lp.snow>=.05?` On ${pc(lp.snow)} of past days around these dates, snow fell somewhere along this leg.`:''} Plan for these conditions, then check the real forecast about two weeks before you go.`}
-  if(r.miss&&sev<2&&!(allHist&&cls==='warn')){cls='na';head=r.miss===r.samples.length?'Weather couldn’t be loaded for this leg':'Weather couldn’t be loaded for part of this leg';why=`${(WXERR||CLIMERR||'The weather service did not answer').replace(/^./,c=>c.toUpperCase())}. Don’t read this leg as clear; try again later.`}
+  if(r.miss&&sev<2&&wks<2&&!(allHist&&cls==='warn')){cls='na';head=r.miss===r.samples.length?'Weather couldn’t be loaded for this leg':'Weather couldn’t be loaded for part of this leg';why=`${(WXERR||CLIMERR||'The weather service did not answer').replace(/^./,c=>c.toUpperCase())}. Don’t read this leg as clear; try again later.`}
   if(worst.length&&!why)why=Object.entries(worst.slice(0,3).reduce((m,g)=>{const w=where(g);(m[w]=m[w]||[]).push(g.t.toLowerCase());return m},{})).map(([w,ts])=>`${ts.join(' and ')} ${w}`).join('; ').replace(/^./,c=>c.toUpperCase())+'.'+
     (best?` ${best.kind==='time'?'Changing when you drive':'A different road'} avoids most of it.`:(A&&!A.none&&!A.busy&&!v?' No nearby road or departure time within 12 hours clearly avoids it.':''));
-  else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':'An official weather alert covers part of your route (see below).';
+  else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':(x.wk||[]).some(z=>wzSev(z)>=2)?'Construction closes part of your route (see Construction and closures below).':'An official weather alert covers part of your route (see below).';
   r.adv={cls,head};
   let h=`<div class="adv ${cls}"><div class="vh">${cls==='na'&&legLoading(r)?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}<b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}${r.hist?'<p class="histnote">Based on historical weather, not a forecast. For information only; actual conditions on your trip may be different.</p>':''}`;
   const opts=altHTML(i,r,best&&best.kind==='time');if(opts)h+=`<h4>Your options</h4>${opts}`;
   // on-the-road tips
   const tips=[];x.hz.forEach(g=>{const t=TIPS[g.t]||TIPS[TIPS_ALIAS[g.t]];if(t)tips.push([g.s,g.t,t])});
   x.rel.filter(q=>incSev(q)>=3).slice(0,3).forEach(q=>tips.push([3,(CAT[q.iconCategory]||'Incident')+(q.roadNumbers?.length?' on '+q.roadNumbers.join(', '):''),`Reported ${[q.from,q.to].filter(Boolean).join(' to ')}. Check the state road report before you leave; you may need a detour.`]));
+  (x.wk||[]).filter(z=>wzSev(z)>=2).slice(0,3).forEach(z=>tips.push([wzSev(z),`${WZ_KIND[z.kind]}${z.road?' on '+z.road:''} (construction)`,`${z.on?'In place when you pass, around '+fT(z.eta,tzA):'Scheduled close to when you pass'}. ${z.desc?z.desc.slice(0,160).replace(/[.\s]*$/,'')+(z.desc.length>160?'…':'.')+' ':''}Check the detour on the state road report before you leave.`]));
   fireRisk(r,16).slice(0,2).forEach(f=>tips.push([f.off<=8?3:2,`${f.name} Fire, ${U.dist(f.off*1000)} from the route`,`${f.acres?Math.round(f.acres).toLocaleString()+' acres, ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}. Watch for smoke and closures, and follow evacuation orders from the county sheriff (see Official sources below).`]));
   x.al.filter(q=>/Extreme|Severe/.test(q.severity)).slice(0,2).forEach(q=>tips.push([3,q.event,'An official warning covers part of your route during your drive. Read it below and follow its instructions.']));
   const night=r.samples.filter(p=>p.w&&p.w.day===0);
@@ -657,6 +661,90 @@ function chunkBoxes(coords){const out=[];let cur=null;
     const w=hav(n[1],n[0],n[1],n[2]),h=hav(n[1],n[0],n[3],n[0]);
     if((w+4)*(h+4)>9000&&cur.pts.length){out.push(cur);const pv=cur.pts[cur.pts.length-1];cur={pts:[pv,c],a:[Math.min(pv[0],c[0]),Math.min(pv[1],c[1]),Math.max(pv[0],c[0]),Math.max(pv[1],c[1])]}}else{cur.a=n;cur.pts.push(c)}}
   if(cur)out.push(cur);return out.slice(0,40).map(b=>({pts:b.pts,bb:[b.a[0]-.015,b.a[1]-.015,b.a[2]+.015,b.a[3]+.015].map(x=>x.toFixed(4))}))}
+
+/* ---------- construction: state work zone feeds (WZDx) + TomTom roadworks ---------- */
+const WZ_REG='https://data.transportation.gov/resource/69qe-yiui.json?$limit=500';
+C.wz={};const WZF={};let WZR=null;
+const WZ_KIND={closed:'Road closed',lanes:'Lane closure',works:'Work zone',detour:'Detour'};
+async function wzRegistry(){if(WZR)return WZR;const c=store.get('rt.wzreg');if(c&&Date.now()-c.t<864e5&&Array.isArray(c.d))return WZR=c.d;
+  const j=await getJSON(WZ_REG,{},20000);
+  WZR=(Array.isArray(j)?j:[]).filter(x=>x.active!==false&&!x.needapikey&&x.state&&/^https:\/\//.test(x.url?.url||'')&&/^(4|cwz)/i.test(String(x.version||'4')))
+    .map(x=>({sts:String(x.state).toLowerCase().split(/\s*,\s*/),org:x.issuingorganization||'',url:x.url.url}));
+  store.set('rt.wzreg',{t:Date.now(),d:WZR});return WZR}
+function wzNorm(f,org,i){const p=f.properties||{},cd=p.core_details||p,g=f.geometry;if(!g||!g.coordinates)return null;
+  const c=g.type==='Point'?[g.coordinates]:g.type==='LineString'||g.type==='MultiPoint'?g.coordinates:g.type==='MultiLineString'?g.coordinates.flat():null;
+  if(!c||!c.length||!c.every(q=>isFinite(q[0])&&isFinite(q[1])))return null;
+  const et=String(cd.event_type||'work-zone');if(!/work-zone|detour/.test(et))return null;
+  if(/^(cancelled|completed)$/.test(p.event_status||''))return null;
+  const vi=String(p.vehicle_impact||''),ln=Array.isArray(p.lanes)?p.lanes:[];
+  const kind=et==='detour'?'detour':vi==='all-lanes-closed'||(ln.length&&ln.every(l=>l.status==='closed'))?'closed':/some-lanes-closed|alternating|shift|merge/.test(vi)||ln.some(l=>/closed|merge/.test(l.status||''))?'lanes':'works';
+  const kph=+p.reduced_speed_limit_kph||(+p.reduced_speed_limit?+p.reduced_speed_limit*1.609:0);
+  return{id:'wz:'+(f.id||p.road_event_id||org+i),src:org,kind,road:(cd.road_names||[]).filter(Boolean).join(' / '),dir:cd.direction||'',desc:String(cd.description||'').trim(),
+    s:Date.parse(p.start_date),e:Date.parse(p.end_date),c,kph,workers:p.worker_presence?.are_workers_present===true,cross:[p.beginning_cross_street,p.ending_cross_street].filter(Boolean)}}
+async function wzFeed(fd){if(WZF[fd.url])return WZF[fd.url];
+  return WZF[fd.url]=getJSON(fd.url,{},30000).then(j=>({ok:1,fs:(j.features||[]).map((f,i)=>wzNorm(f,fd.org,i)).filter(Boolean)}),e=>({err:e.status?'answered with an error':'can’t be read by your browser'}))}
+// grid of route segments, ~1 km cells, for quick nearness checks
+function routeGrid(r){if(r._g)return r._g;const g=new Map(),c=r.coords,Q=.01;
+  for(let k=1;k<c.length;k++){const [ax,ay]=c[k-1],[bx,by]=c[k],n=Math.max(1,Math.ceil(Math.max(Math.abs(bx-ax),Math.abs(by-ay))/Q));
+    for(let j=0;j<=n;j++){const key=Math.floor((ax+(bx-ax)*j/n)/Q)+','+Math.floor((ay+(by-ay)*j/n)/Q);let a=g.get(key);if(!a)g.set(key,a=[]);if(a[a.length-1]!==k)a.push(k)}}
+  return r._g=g}
+function nearSeg(r,x,y,km){const g=routeGrid(r),Q=.01,cx=Math.floor(x/Q),cy=Math.floor(y/Q),ks=new Set();
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)(g.get((cx+i)+','+(cy+j))||[]).forEach(k=>ks.add(k));
+  for(const k of ks)if(segNear([r.coords[k-1],r.coords[k]],x,y,km))return k;return 0}
+const DIRV={northbound:[0,1],southbound:[0,-1],eastbound:[1,0],westbound:[-1,0]};
+// does a work zone lie along this leg's roads, in the direction we drive?
+function wzOnRoute(r,z){const c=z.c,pick=c.length<=3?c:[c[0],c[Math.floor(c.length/2)],c[c.length-1]];
+  const hit=pick.map(([x,y])=>nearSeg(r,x,y,c.length===1?.15:.2));const n=hit.filter(Boolean).length;
+  if(c.length===1?!n:n<Math.min(2,pick.length))return null;   // a crossing road touches the route at one point only
+  const k=hit.find(Boolean),v=DIRV[z.dir];
+  if(v){const [ax,ay]=r.coords[k-1],[bx,by]=r.coords[k],dx=(bx-ax)*Math.cos(ay*Math.PI/180),dy=by-ay,L=Math.hypot(dx,dy);if(L&&(dx*v[0]+dy*v[1])/L<-.5)return null}
+  const m=c[Math.floor(c.length/2)],d=routeDist(r,m[1],m[0]);return{...z,_c:m,t:d.t,km:d.km}}
+// TomTom roadworks / lane closures (and closures that look like construction)
+const ttWork=x=>[7,9].includes(x.iconCategory)||(x.iconCategory===8&&/work|construct|maint|paving|bridge|repair|resurfac/i.test(x.events?.map(e=>e.description).join(' ')||''));
+async function fetchWZ(seq){const legs=R.filter(r=>r&&r.coords&&!r.err&&!C.wz[r.rk]&&r.samples.some(isUS));if(!legs.length)return;
+  let reg=null,regErr=false;try{reg=await wzRegistry()}catch{regErr=true}
+  await pool(legs,2,async r=>{const i=R.indexOf(r),a=S.stops[i],b=S.stops[i+1];
+    const sts=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
+    const out={items:[],read:[],blocked:[],none:[],regErr};
+    await Promise.all(sts.map(async st=>{const fds=(reg||[]).filter(f=>f.sts.includes(st.toLowerCase()));if(!fds.length){if(!regErr)out.none.push(st);return}
+      let any=false,why='';for(const fd of fds){const F=await wzFeed(fd);if(F.ok){any=true;if(!out.read.some(x=>x.org===fd.org))out.read.push({st,org:fd.org});
+        F.fs.forEach(z=>{if(out.items.some(q=>q.id===z.id))return;const m=wzOnRoute(r,z);if(m)out.items.push(m)})}else why=F.err}
+      if(!any)out.blocked.push({st,why})}));
+    if(seq===planSeq||!C.wz[r.rk])C.wz[r.rk]=out}).catch(()=>{})}
+// everything construction-related on a leg, inside the travel window, in driving order
+function legWork(r){const W=C.wz[r.rk],out=[];if(!r.coords)return out;const pad=2*36e5;
+  (W?.items||[]).forEach(z=>{const eta=r.start+z.t*1000;if(isFinite(z.e)&&z.e<r.start-pad)return;if(isFinite(z.s)&&z.s>r.arr+pad)return;
+    out.push({...z,eta,on:(!isFinite(z.s)||z.s<=eta)&&(!isFinite(z.e)||z.e>=eta)})});
+  legIncidents(r).filter(ttWork).forEach(x=>{if(!x._c)return;const [cx,cy]=x._c;if(out.some(z=>z.kind!=='detour'&&segNear(z.c,cx,cy,.5)))return;
+    const d=routeDist(r,cy,cx),eta=r.start+d.t*1000,s=Date.parse(x.startTime),e=Date.parse(x.endTime);
+    out.push({id:'tt:'+x.id,src:'TomTom',kind:x.iconCategory===8?'closed':x.iconCategory===7?'lanes':'works',road:(x.roadNumbers||[]).join(', '),desc:x.events?.map(q=>q.description).join('; ')||'',
+      s,e,c:[x._c],_c:x._c,t:d.t,km:d.km,eta,on:(!isFinite(s)||s<=eta)&&(!isFinite(e)||e>=eta),from:[x.from,x.to].filter(Boolean).join(' to '),delay:x.delay,tt:1})});
+  return out.sort((p,q)=>p.t-q.t)}
+const wzSev=z=>z.kind==='closed'?(z.on?3:2):z.kind==='detour'?2:1;
+const CONE_SVG=k=>`<svg viewBox="0 0 26 26">${k==='closed'?'<circle cx="13" cy="13" r="12" fill="#c0261b" stroke="#fff" stroke-width="1.6"/>':'<circle cx="13" cy="13" r="12" fill="#fff" stroke="#f28c00" stroke-width="1.6"/>'}<path d="M11.3 5h3.4l4.6 14.2H6.7Z" fill="#f47b00" stroke="${k==='closed'?'#fff':'#a34f00'}" stroke-width=".8" stroke-linejoin="round"/><path d="M10.3 9.2h5.4l1 3.1H9.3ZM8.6 14.4h8.8l.9 2.6H7.7Z" fill="#fff"/><rect x="4.6" y="19" width="16.8" height="2.6" rx="1" fill="${k==='closed'?'#fff':'#f47b00'}"/></svg>`;
+function workHTML(r,legStates,tzA){if(!r.samples.some(isUS))return'';const W=C.wz[r.rk];let h='<h3>Construction and closures</h3>';
+  if(!W)return h+'<p class="mute"><span class="spin" aria-hidden="true"></span>Checking state work zone reports for this leg…</p>';
+  const L=legWork(r),near=z=>r.samples.reduce((b,p)=>Math.abs(p.eta-z.eta)<Math.abs(b.eta-z.eta)?p:b,r.samples[0]);
+  const cnt=k=>L.filter(z=>z.kind===k).length,pl=(n,a,b)=>n+' '+(n===1?a:b);
+  const fY=(ms,tz)=>fmt(ms,tz,{month:'short',day:'numeric',year:'numeric'});
+  const li=z=>{const tz=near(z)?.w?.tz||tzA,dates=isFinite(z.s)||isFinite(z.e)?(isFinite(z.s)?fY(z.s,tz):'')+' – '+(isFinite(z.e)?fY(z.e,tz):'no end date'):'';
+    const when=z.on?`In place when you pass, around ${fT(z.eta,tz)}`:isFinite(z.s)&&z.s>z.eta?`Starts ${fDT(z.s,tz)}, after you pass around ${fT(z.eta,tz)}`:`Ends ${fDT(z.e,tz)}, before you get there around ${fT(z.eta,tz)}`;
+    const d=z.desc.length>240?z.desc.slice(0,237)+'…':z.desc,dir=DIRV[z.dir]?` (${z.dir})`:'';
+    const bits=[when,dates,z.kph?'Speed limit '+U.wind(z.kph):'',z.workers?'Workers present':'',z.from||'',z.delay?'Delay '+dur(z.delay):'',U.dist(z.km*1000)+' into the leg','Source: '+z.src].filter(Boolean);
+    return `<li class="s${wzSev(z)}"><div><b>${WZ_KIND[z.kind]}${z.road?' on '+esc(z.road):''}${esc(dir)}</b>${d?' — '+esc(d):''}<small>${esc(bits.join(' · '))}</small></div></li>`};
+  if(L.length){const parts=[cnt('closed')&&pl(cnt('closed'),'road closure','road closures'),cnt('detour')&&pl(cnt('detour'),'detour','detours'),cnt('lanes')&&pl(cnt('lanes'),'lane closure','lane closures'),cnt('works')&&pl(cnt('works'),'other work zone','other work zones')].filter(Boolean);
+    h+=`<p>${esc(parts.join(', '))} reported along this leg${L.some(z=>z.on)?`, ${L.filter(z=>z.on).length} of them in place when you pass`:''}.</p><ul class="hz">${L.slice(0,10).map(li).join('')}</ul>`;
+    if(L.length>10)h+=`<details><summary>${L.length-10} more</summary><ul class="hz">${L.slice(10).map(li).join('')}</ul></details>`}
+  else h+=`<p class="mute">${W.read.length||tomKey?'No construction reported on your route for your travel window.':'No construction information could be checked automatically for this leg.'}</p>`;
+  const lk=st=>DOT[st]?`<a href="${esc(DOT[st])}" target="_blank" rel="noopener">${esc(st)} road report</a>`:esc(st);
+  const src=[...W.read.map(x=>`${x.org||x.st} work zones`),tomKey?'TomTom roadworks':''].filter(Boolean);
+  let n='';if(src.length)n+=`Checked: ${esc(src.join(', '))}. `;
+  const miss=[...W.blocked.map(x=>x.st),...W.none].filter(st=>legStates.includes(st));
+  if(W.regErr)n+='The national work zone feed list didn’t load. ';
+  if(miss.length)n+=`${esc(miss.join(', '))} ${miss.length===1?'doesn’t':'don’t'} offer a work zone feed this page can read${tomKey?'; TomTom roadworks still cover these roads':''}. Check ${miss.map(lk).join(', ')}. `;
+  if(!tomKey&&miss.length)n+='A free TomTom key adds roadworks and lane closures everywhere. <button class="add" data-key="1" style="margin:0">Add a key</button> ';
+  h+=`<p class="mute">${n}Work zone schedules shift and lane closures often happen at night, so check again the day you leave.</p>`;
+  return h}
 
 /* compute timing + samples + hazards */
 function compute(){let prevArr=NaN;R=S.legs.map((L,i)=>{const a=S.stops[i],b=S.stops[i+1];
@@ -786,12 +874,13 @@ function stateOf(s){if(s.cc!=='US'&&!/United States/.test(s.name||''))return nul
   for(const x of parts){if(DOT[x]||Object.values(US_ST).includes(x))return x;const m=/^([A-Z]{2})(\s+\d{5})?$/.exec(x);if(m&&US_ST[m[1]])return US_ST[m[1]]}return null}
 const legLoading=r=>!!r&&!!r.samples&&r.samples.some(p=>!p.miss&&(!p.w||(p.w.out&&!p.w.clim)));
 function legStatus(r){let mx=0;r.samples.forEach(p=>p.haz.forEach(h=>mx=Math.max(mx,h.s)));
-  const al=legAlerts(r);if(al.some(a=>/Extreme|Severe/.test(a.severity)))mx=Math.max(mx,3);else if(al.length)mx=Math.max(mx,2);legIncidents(r).forEach(x=>mx=Math.max(mx,incSev(x)));if(fireRisk(r,8).length)mx=Math.max(mx,2);
+  const al=legAlerts(r);if(al.some(a=>/Extreme|Severe/.test(a.severity)))mx=Math.max(mx,3);else if(al.length)mx=Math.max(mx,2);const imx=Math.max(0,...legIncidents(r).map(incSev));mx=Math.max(mx,imx);const wkx=Math.max(0,...legWork(r).map(wzSev));if(wkx<3)mx=Math.max(mx,wkx);if(fireRisk(r,8).length)mx=Math.max(mx,2);
   if(legSevere(r).length)return['b-bad','Severe weather alert'];
+  if(wkx>=3&&mx<3)return['b-bad','Road closed for construction'];
   if(r.legP&&(r.legP.snow>=.35||r.legP.ice>=.15))mx=Math.max(mx,2);
   if(mx<2&&legLoading(r))return['b-na','Checking weather…',1];
   if(r.miss&&mx<2)return['b-na',r.miss===r.samples.length?'No weather data':'Weather incomplete'];
-  if(r.hist&&r.samples.every(p=>p.w?.clim)&&!al.length)return mx>=2?['b-warn','Typically: caution']:['b-ok','Typically fine'];
+  if(r.hist&&r.samples.every(p=>p.w?.clim)&&!al.length&&imx<3)return mx>=2?['b-warn','Typically: caution']:['b-ok','Typically fine'];
   return mx>=3?['b-bad','Hazardous']:mx>=2?['b-warn','Use caution']:['b-ok','Good to go']}
 function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);(C.alerts[k]||[]).forEach(a=>{if(seen[a.id])return;
   const on=Date.parse(a.onset||a.effective),end=Date.parse(a.ends||a.expires);if(isFinite(end)&&end<r.start)return;if(isFinite(on)&&on>r.arr)return;seen[a.id]=1;out.push(a)})});
@@ -823,7 +912,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   const grp=pts=>{const G={};pts.forEach(p=>p.haz.forEach(x=>{if(x.t==='Driving after dark')return;(G[x.t]=G[x.t]||{...x,pts:[]}).pts.push(p);if(x.s>G[x.t].s){G[x.t].s=x.s;G[x.t].why=x.why}}));return Object.values(G).sort((x,y)=>y.s-x.s)};
   const hzLi=x=>{const f=x.pts[0],l=x.pts[x.pts.length-1];const tz=f.w?.tz||tzA;
     return `<li class="s${x.s}"><div><b>${esc(x.t)}</b> — ${esc(x.why)}<small>${f.w?.clim?'Past years':'Forecast'} · ${f===l?`around ${fT(f.eta,tz)} near ${esc(nm(f))}`:`${fT(f.eta,tz)} near ${esc(nm(f))} to ${fT(l.eta,l.w?.tz||tz)} near ${esc(nm(l))}`}</small></div></li>`};
-  const inc=tomKey?C.tt[r.rk]:null,rel=legIncidents(r);
+  const inc=tomKey?C.tt[r.rk]:null,rel=legIncidents(r).filter(x=>!ttWork(x)),wk=legWork(r);
   const incLi=x=>{const s=incSev(x);return `<li class="s${s}"><div><b>${esc(CAT[x.iconCategory]||'Incident')}</b> — ${esc(x.events?.map(e=>e.description).join('; ')||'')}
      <small>Reported · ${esc([x.from,x.to].filter(Boolean).join(' to '))}${x.delay?' · delay '+dur(x.delay):''}${x.endTime?' · until '+esc(fDT(Date.parse(x.endTime),tzA)):''}</small></div></li>`};
   h+='<h3>Road conditions on your route</h3>';
@@ -840,7 +929,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
        ${hz.length||ii.length?'<ul class="hz">'+ii.sort((x,y)=>incSev(y)-incSev(x)).slice(0,8).map(incLi).join('')+hz.map(hzLi).join('')+'</ul>':''}</div>`}).join('')+'</div>'}
   if(!tomKey)h+=`<p class="mute">Conditions above come from the weather forecast. To also pull reported closures, crashes, ice, flooding and roadworks on these roads automatically, add a free TomTom key. <button class="add" data-key="1" style="margin:0">Add a key</button></p>`;
   else if(!inc)h+='<p class="mute"><span class="spin" aria-hidden="true"></span>Checking reported closures and incidents… (if this stays, check your TomTom key)</p>';
-  else h+=`<p class="mute">Reported incidents are live now plus scheduled roadworks${rel.length?'':'; none are reported on these roads'}. They can change before you get there.</p>`;
+  else h+=`<p class="mute">Reported incidents are live now${rel.length?'':'; none are reported on these roads'}. They can change before you get there. Roadworks are listed under Construction and closures.</p>`;
   h+=scLegHTML(r);
   // alerts
   const al=legAlerts(r),us=r.samples.some(isUS);
@@ -850,14 +939,15 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
       <p><b>${esc(x.headline||'')}</b></p><pre>${esc(x.description||'')}${x.instruction?'\n\n'+esc(x.instruction):''}</pre></details>`).join('')
       :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'<span class="spin" aria-hidden="true"></span>Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
   const legStates=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
-  h+=fireHTML(r,tzA)+agencyHTML(r,legStates,i);
+  h+=workHTML(r,legStates,tzA)+fireHTML(r,tzA)+agencyHTML(r,legStates,i);
   const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travel_mode=driving`;
-  const hzAll=grp(r.samples);h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:hzAll,rel,al,rush,hol,legStates,nm}));
+  const hzAll=grp(r.samples);h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:hzAll,rel,al,rush,hol,legStates,nm,wk}));
   // collapsed view: only what matters at a glance
   const temps=r.samples.map(p=>p.w&&!p.w.out?p.w.temp:null).filter(t=>t!=null),chips=[];
   if(temps.length){const lo=Math.min(...temps),hi=Math.max(...temps);chips.push(`<span class="chip">${U.temp(lo)}${Math.round(lo)!==Math.round(hi)?' to '+U.temp(hi):''}</span>`)}
   hzAll.filter(g=>g.s>=2).forEach(g=>chips.push(`<span class="chip c${g.s}">${esc(g.t)}</span>`));
   const cl=rel.filter(q=>q.iconCategory===8).length,oi=rel.length-cl;if(cl)chips.push(`<span class="chip c3">${cl} road closure${cl>1?'s':''}</span>`);if(oi)chips.push(`<span class="chip c2">${oi} incident${oi>1?'s':''}</span>`);
+  {const n=k=>wk.filter(z=>z.kind===k).length,c=n('closed')+n('detour'),l=n('lanes'),w=n('works');if(c)chips.push(`<span class="chip c${wk.some(z=>z.kind==='closed'&&z.on)?3:2}">${c} construction closure${c>1?'s':''}</span>`);if(l)chips.push(`<span class="chip">${l} lane closure${l>1?'s':''}</span>`);if(w)chips.push(`<span class="chip">${w} work zone${w>1?'s':''}</span>`)}
   fireRisk(r,16).slice(0,2).forEach(f=>chips.push(`<span class="chip c${f.off<=8?3:2}">${esc(f.name)} Fire nearby</span>`));
   if(r.miss)chips.push('<span class="chip">Weather didn’t load</span>');else if(r.hist)chips.push('<span class="chip hchip">Historical averages, not a forecast</span>');else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
   if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
@@ -890,7 +980,10 @@ function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (cou
       L.circleMarker([p.lat,p.lon],{radius:5,color:'#fff',weight:2,fillColor:s>=3?'#c0261b':'#f5c400',fillOpacity:1}).bindTooltip(`Leg ${i+1}, ${fT(p.eta,p.w?.tz)}: ${p.haz.map(h=>h.t).join(', ')}`).addTo(layer)});ll.forEach(x=>b.push(x));
     legFires(r).forEach(f=>{L.marker([f.lat,f.lon],{icon:L.divIcon({className:'',html:`<div class="inc fire${f.active&&f.off<=8?' pulse':''}">${FIRE_SVG(f.active)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
       .bindTooltip(`${esc(f.name)} Fire: ${f.acres?Math.round(f.acres).toLocaleString()+' acres, ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}`).addTo(layer)});
-    legIncidents(r).forEach(x=>{if(!x._c)return;const k=INC_ICON(x.iconCategory);
+    legWork(r).slice(0,80).forEach(z=>{const tip=`${WZ_KIND[z.kind]}${z.road?' on '+esc(z.road):''}: ${esc(z.desc.slice(0,140))}${z.on?' (in place when you pass)':''}`;
+      if(z.c.length>1&&!z.tt){const ll=z.c.map(c=>[c[1],c[0]]);L.polyline(ll,{color:'#f47b00',weight:7,opacity:.9,lineCap:'butt'}).addTo(layer);L.polyline(ll,{color:'#fff',weight:7,dashArray:'6 6',lineCap:'butt'}).bindTooltip(tip,{sticky:true}).addTo(layer)}
+      L.marker([z._c[1],z._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc cone${z.kind==='closed'&&z.on?' pulse':''}">${CONE_SVG(z.kind)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).bindTooltip(tip).addTo(layer)});
+    legIncidents(r).forEach(x=>{if(!x._c||ttWork(x))return;const k=INC_ICON(x.iconCategory);
       L.marker([x._c[1],x._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc ${k}${incSev(x)>=3?' pulse':''}">${INC_SVG[k]}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
        .bindTooltip(`${esc(CAT[x.iconCategory]||'Incident')}${x.roadNumbers?.length?' on '+esc(x.roadNumbers.join(', ')):''}: ${esc(x.events?.map(e=>e.description).join('; ')||'')}`).addTo(layer)})});
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
@@ -1123,10 +1216,10 @@ function buildFx(){FX=[];if(!map)return;
 function renderLegend(){let el=$('#fxkey');if(!el){el=document.createElement('div');el.id='fxkey';$('#mapwrap').appendChild(el);
     el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick()}})}
   const has=k=>FX.some(x=>x.f[k]);const items=[['rain','Rain',FX.some(x=>x.f.rain&&!x.f.bolt)],['bolt','Thunderstorms',has('bolt')],['snow','Snow',has('snow')],['sleet','Sleet / freezing rain',has('sleet')],['ice','Icy road',has('ice')],['fog','Fog',has('fog')],['wind','Strong wind',has('wind')],['heat','Extreme heat',has('heat')]].filter(x=>x[2]);
-  const inc=R.some(r=>r&&r.rk&&legIncidents(r).length),hist=FX.some(x=>x.f.hist);
-  el.hidden=!items.length&&!inc;
+  const inc=R.some(r=>r&&r.rk&&legIncidents(r).some(x=>!ttWork(x))),wk=R.some(r=>r&&r.rk&&legWork(r).length),hist=FX.some(x=>x.f.hist);
+  el.hidden=!items.length&&!inc&&!wk;
   el.innerHTML=`<div class="fxh"><b>On the road when you pass</b><button aria-pressed="${fxOn}">${fxOn?'Hide effects':'Show effects'}</button></div>`+
-    items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')+(hist?'<small class="fxh2">Some stretches show typical conditions from past years, not a forecast.</small>':'')}
+    items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')+(wk?`<span class="fxi"><span class="swc">${CONE_SVG('works')}</span>Construction</span>`:'')+(hist?'<small class="fxh2">Some stretches show typical conditions from past years, not a forecast.</small>':'')}
 function fxKick(){if(!fxRaf&&fxCv)fxRaf=requestAnimationFrame(fxFrame)}
 function fxInit(){const pane=map.createPane('fx');pane.style.zIndex=450;pane.style.pointerEvents='none';
   fxCv=L.DomUtil.create('canvas','',pane);fxCtx=fxCv.getContext('2d');

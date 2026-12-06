@@ -19,6 +19,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Safer options:** alternate routes and departure times that avoid hazardous stretches, with one-click switching.
 - **Official alerts:** active US National Weather Service warnings along the route.
 - **Severe weather alert overlay (toggle):** areas under Severe or Extreme National Weather Service alerts, drawn on the map. If a leg passes through one while it's in effect, the overlay turns on by itself and the leg shows a red warning with the alert, when you're in the area and how long it lasts.
+- **Construction and closures:** road closures, lane closures, detours and work zones on your route during your travel window, in driving order, with dates, reduced speed limits and whether workers are present. Data comes from state work zone feeds (WZDx) and, with a TomTom key, TomTom roadworks. Work zones going the other way or on crossing roads are left out. A full closure when you pass marks the leg. Traffic cones mark work zones on the map, and closures pulse.
 - **Wildfires near the route:** current fires within 25 miles, with size, containment and distance, from the National Interagency Fire Center. They are also marked on the map.
 - **Official sources:** the agencies covering each leg, emergency services first. That means each county's sheriff, fire and emergency management, then state patrol and road reports, then National Weather Service forecast offices, with links to their pages and social accounts.
 - **Map overlays:**
@@ -46,6 +47,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Historical weather (trips beyond the forecast range) | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) (ERA5 reanalysis) |
 | Weather alerts, forecast offices and counties | [US National Weather Service API](https://www.weather.gov/documentation/services-web-api) |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
+| Work zones | State feeds listed in the [USDOT WZDx feed registry](https://data.transportation.gov/d/69qe-yiui) that need no key |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
 | Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
 | Crime overlay | [County Health Rankings](https://www.countyhealthrankings.org/) 2022 release: FBI Uniform Crime Reporting violent crime per 100,000 residents (2014 and 2016 average), embedded in the page |
@@ -54,6 +56,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 
 ## Limitations
 
+- Work zone coverage depends on the state. Many state feeds need a key or block reading from web pages, so for those states the leg links to the state road report instead (a TomTom key fills most of the gap). Construction schedules change often; check again the day you leave.
 - Drive times assume normal traffic. Live traffic needs the optional TomTom key.
 - Forecast hazards are estimates from model forecasts. Always check official state road reports (linked in each leg) before you set off.
 - Historical averages describe what was typical in past years. They are not a forecast and may not match the conditions on your trip.
