@@ -6,6 +6,10 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 
 ## Features
 
+- **Route planner:** answer a few questions (origin, destination, leave and arrive-by dates, least and most driving per day, number of stops, electric vehicle and range). Then choose the fastest, shortest or safest route, and optionally avoid significant weather, driving in darkness or high-crime areas. The planner:
+  - fills in anything left blank and explains anything that makes the trip impossible
+  - splits the drive into days and places overnight, charging (Tesla Supercharger) and break stops
+  - sets departure times, moving them when the forecast shows bad weather, and lists the legs that need attention
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
 - **Itinerary:** origin, stops and destination with search, reordering and time zones. Legs can be collapsed to a one-glance summary. Each leg either departs at a set time or continues on arrival after an optional stop.
 - **Weather along each leg:** hourly forecasts at about a dozen points, timed to when you'll pass them (up to about 16 days ahead).

@@ -161,6 +161,22 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);c
 #sharedBar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--sign) 22%,var(--paper));border:1px solid var(--sign);border-radius:10px;padding:10px 12px;margin:0 0 12px}
 #sharedBar[hidden]{display:none}#sharedBar .btn{min-height:40px}
 dialog::backdrop{background:#0008}
+#planDlg{max-width:640px;max-height:calc(100vh - 32px);overflow:auto;overflow-x:hidden}
+#planDlg .pf{margin:0 0 12px;position:relative}#planDlg label{display:block;font-weight:600;margin-bottom:4px}#planDlg label small,#planDlg .pf>small{font-weight:400;color:var(--mute)}
+#planDlg .pr{display:grid;grid-template-columns:1fr 1fr;gap:12px}#planDlg fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:8px 12px 10px}#planDlg legend{font-weight:700;padding:0 4px}
+#planDlg .ck{display:flex;gap:10px;align-items:center;font-weight:500;min-height:40px;margin:0}#planDlg .ck input{width:20px;height:20px;min-height:0}
+#planDlg .ac ul{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--paper);border:1px solid var(--line);border-radius:8px;margin:2px 0 0;padding:4px 0;list-style:none;box-shadow:0 6px 18px #0003;max-height:260px;overflow:auto}
+#planDlg .ac li{padding:8px 12px;cursor:pointer}#planDlg .ac li:hover{background:var(--chip)}#planDlg .ac li small{color:var(--mute)}
+.pqseg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.pqseg label{flex:1;margin:0!important;text-align:center;position:relative}.pqseg input{position:absolute;opacity:0}
+.pqseg span{display:block;padding:10px 6px;min-height:44px;font-weight:600}.pqseg input:checked+span{background:var(--sign);color:var(--signink)}.pqseg input:focus-visible+span{outline:2px solid var(--info);outline-offset:-3px}
+.pqbad{border-left:6px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--paper));border-radius:8px;padding:6px 12px}.pqbad li{margin:6px 0}
+.pqsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 10px}.pqsum div{background:var(--chip);border-radius:8px;padding:8px}.pqsum span{display:block;font-size:12px;color:var(--mute)}.pqsum b{font-size:15px}
+.pqnotes li{margin:4px 0}.pqdays{padding-left:0;list-style:none}.pqdays li{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}.pqdh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.pqt{font-size:12px;background:var(--chip);border-radius:4px;padding:1px 6px}.pqhz{color:var(--warn);font-weight:600;margin-top:4px}.pqwarn{border-left:6px solid var(--sign);padding:6px 10px;background:color-mix(in srgb,var(--sign) 12%,var(--paper));border-radius:6px}
+.plansum{border:1px solid var(--line);border-left:6px solid var(--sign);border-radius:10px;padding:8px 12px;margin:0 0 12px;background:var(--paper)}.plansum summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;min-height:32px}
+.plansum ul{margin:6px 0;padding-left:20px}.pqatt{list-style:none;padding-left:0!important}.pqatt li{margin:6px 0}
+@media(max-width:600px){#planDlg .pr,.pqsum{grid-template-columns:1fr 1fr}}
+
 dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
 .mk{width:28px;height:28px;border-radius:50%;background:#2a2d31;color:#fff;border:3px solid #f5c400;display:grid;place-items:center;font:800 13px Overpass,sans-serif}
 @media(max-width:900px){main{grid-template-columns:1fr}#mapwrap{position:relative;height:46vh;min-height:300px;border-left:0;border-bottom:1px solid var(--line);order:-1}}
@@ -175,6 +191,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <div class="seg" id="units" role="group" aria-label="Units"><button data-u="imperial">°F · mi</button><button data-u="metric">°C · km</button></div>
     <button class="btn" id="keyBtn">Traffic data</button>
     <button class="btn" id="shareBtn">Share trip</button>
+    <button class="btn pri" id="planBtn">Route planner</button>
     <button class="btn" id="resetBtn">New trip</button>
   </div>
 </header>
@@ -182,6 +199,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
   <section id="strip" aria-label="Itinerary">
     <div id="sharedBar" hidden></div>
     <p id="status" role="status"></p>
+    <div id="planSum"></div>
     <div class="foldbar" id="foldbar"></div>
     <div id="itin"></div>
     <div id="tripsum"></div>
@@ -190,6 +208,26 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
   <section id="mapwrap" aria-label="Route map"><div id="map"></div><div id="mapnote">Add an origin and a destination to see the route.</div></section>
 </main>
 
+<dialog id="planDlg" aria-labelledby="planTitle">
+  <form id="planForm" method="dialog" novalidate>
+    <h2 id="planTitle" style="margin-top:0">Route planner</h2>
+    <p class="mute">Answer what you can; anything left blank is filled in for you. The planner picks the route, stops and departure times using the same weather, alerts, daylight, charging and crime data as the rest of the app.</p>
+    <div class="pf ac"><label for="pqO">Origin</label><input id="pqO" autocomplete="off" placeholder="Search a city, address or place" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
+    <div class="pf ac"><label for="pqD">Destination</label><input id="pqD" autocomplete="off" placeholder="Search a city, address or place" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
+    <div class="pr"><div class="pf"><label for="pqL">Leave on</label><input type="date" id="pqL"></div><div class="pf"><label for="pqA">Arrive by <small>optional</small></label><input type="date" id="pqA"></div></div>
+    <div class="pr"><div class="pf"><label for="pqMin">Least driving a day <small>hours</small></label><input type="number" id="pqMin" min="0" max="16" step="0.5" placeholder="2" inputmode="decimal"></div><div class="pf"><label for="pqMax">Most driving a day <small>hours</small></label><input type="number" id="pqMax" min="0.5" max="16" step="0.5" placeholder="8" inputmode="decimal"></div></div>
+    <div class="pf"><label for="pqStops">Number of stops <small>overnight, charging and breaks</small></label><input type="number" id="pqStops" min="0" max="40" step="1" placeholder="Choose for me" inputmode="numeric"></div>
+    <label class="ck"><input type="checkbox" id="pqEV"> I’m driving an electric vehicle</label>
+    <div class="pf" id="pqRangeW" hidden><label for="pqRange">Range on a full charge <small id="pqRangeU">miles</small></label><input type="number" id="pqRange" min="50" max="700" step="10" inputmode="numeric"><small class="mute">Charging stops use Tesla Superchargers; many are open to other EVs.</small></div>
+    <fieldset><legend>Route priority</legend><div class="pqseg">
+      <label><input type="radio" name="pqPref" value="fastest" checked><span>Fastest</span></label><label><input type="radio" name="pqPref" value="shortest"><span>Shortest</span></label><label><input type="radio" name="pqPref" value="safest"><span>Safest</span></label></div></fieldset>
+    <fieldset><legend>Avoid</legend>
+      <label class="ck"><input type="checkbox" id="pqWx"> Significant weather</label><label class="ck"><input type="checkbox" id="pqDark"> Driving in darkness</label><label class="ck"><input type="checkbox" id="pqCrime"> High-crime areas</label></fieldset>
+    <p class="err" id="pqErr" role="alert"></p>
+    <div class="links" style="justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn pri" type="button" id="pqGo">Plan my trip</button></div>
+  </form>
+  <div id="pqOut" hidden></div>
+</dialog>
 <dialog id="shareDlg">
   <form method="dialog">
     <h2 style="margin-top:0">Share this trip</h2>
@@ -311,7 +349,7 @@ function renderFoldBar(){const n=S.legs.length,m=S.legs.filter(L=>L.min).length;
   $('#foldbar').innerHTML=n>1?`<span class="mute">${n} legs${m?` · ${m} collapsed`:''}</span><button class="btn" data-foldall="1" ${m===n?'disabled':''}>Collapse all</button><button class="btn" data-foldall="0" ${m===0?'disabled':''}>Expand all</button>`:''}
 function setFold(i,min){const L=S.legs[i],c=$('#leg'+i);if(!L||!c)return;L.min=min;c.classList.toggle('min',min);
   const b=c.querySelector('.fold');b.setAttribute('aria-expanded',!min);b.title=min?'Show details':'Hide details';b.querySelector('.sr').textContent=`${min?'Show':'Hide'} details for leg ${i+1}`}
-$('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]');if(!f||e.target.closest('a,input,select'))return;const i=+f.dataset.fold;
+$('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]');if(!f||e.target.closest('a,input,select,button'))return;const i=+f.dataset.fold;
   setFold(i,!S.legs[i].min);save();renderFoldBar();if(!S.legs[i].min&&f.classList.contains('mini'))$('#leg'+i).querySelector('.fold').focus()});
 $('#itin').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('details.srcd'))return;const L=S.legs[+d.dataset.src];if(L&&!!L.src!==d.open){L.src=d.open;save()}},true);
 $('#foldbar').addEventListener('click',e=>{const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
@@ -647,7 +685,7 @@ const climNeeded=()=>R.flatMap(r=>r&&r.samples?r.samples:[]).filter(p=>p.w?.out&
 const addYears=(ds,n)=>{const d=new Date(ds+'T00:00:00Z');d.setUTCFullYear(d.getUTCFullYear()+n);return d.toISOString().slice(0,10)};
 const addDays=(ds,n)=>new Date(Date.parse(ds+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
 const CLIM_VARS='weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,snowfall_sum,wind_gusts_10m_max,sunrise,sunset';
-async function fetchClim(){const need={};climNeeded().forEach(p=>{const k=climKey(p);if(!need[k])need[k]={k,lat:+cell(p.lat),lon:+cell(p.lon),date:locDate(p)}});
+async function fetchClim(src){const need={};(src||climNeeded()).forEach(p=>{const k=climKey(p);if(!need[k])need[k]={k,lat:+cell(p.lat),lon:+cell(p.lon),date:locDate(p)}});
   const list=Object.values(need).sort((x,y)=>x.date<y.date?-1:1);if(!list.length)return;
   const cl=[];list.forEach(q=>{const c=cl[cl.length-1];if(c&&Date.parse(q.date)-Date.parse(c[0].date)<=10*864e5)c.push(q);else cl.push([q])});
   const jobs=[];cl.forEach(c=>{const cells=[];c.forEach(q=>{if(!cells.some(z=>z.lat===q.lat&&z.lon===q.lon))cells.push(q)});const Y0=+c[0].date.slice(0,4);
@@ -813,7 +851,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
     ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}"><span class="dot"></span>${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
   h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
   el.innerHTML=h}
-function renderTrip(){const ok=R.filter(r=>r&&!r.err&&isFinite(r.start));if(ok.length<1||ok.length!==S.legs.length){$('#tripsum').innerHTML='';return}
+function renderTrip(){renderPlanSum();const ok=R.filter(r=>r&&!r.err&&isFinite(r.start));if(ok.length<1||ok.length!==S.legs.length){$('#tripsum').innerHTML='';return}
   const d=ok.reduce((s,r)=>s+r.dist,0),t=ok.reduce((s,r)=>s+r.dur,0),last=ok[ok.length-1],tzB=S.stops.at(-1).tz;
   $('#tripsum').innerHTML=`<div class="trip"><div><span>Whole trip</span><b>${U.dist(d)}</b></div><div><span>Time driving</span><b>${dur(t)}</b></div><div><span>Arrive at ${esc(short(S.stops.at(-1).name))}</span><b>${fT(last.arr,tzB)}</b><span>${fD(last.arr,tzB)}</span></div></div>`}
 
@@ -985,13 +1023,12 @@ function renderSCCtl(){if(!scCtl)return;const d=scCtl.getContainer(),n=new Set(R
      <small>Locations from supercharge.info (community-maintained). Check the Tesla app for live stall availability.</small>`}</div>`:'')}
 async function setSC(on){scOn=on;store.set('rt.sc',on);scErr='';
   if(on&&!SC&&!scLoading){scLoading=true;renderSCCtl();
-    try{const j=await getJSON('https://supercharge.info/service/supercharge/allSites',{},90000);
-      SC=j.filter(x=>x.gps&&['OPEN','EXPANDING','CLOSED_TEMP'].includes(x.status)).map(x=>({id:x.id,n:x.name,lat:x.gps.latitude,lon:x.gps.longitude,st:x.status,stalls:x.stallCount||0,kw:x.powerKilowatt||0,other:!!x.otherEVs,fac:x.facilityName||'',
-        addr:[x.address?.street,x.address?.city,x.address?.state].filter(Boolean).join(', ')}))}
+    try{await loadSC()}
     catch(e){scErr='Could not load Supercharger sites. Check your connection and try again.';scOn=false;store.set('rt.sc',false)}
     scLoading=false}
   renderSCCtl();drawSC();R.forEach((r,i)=>r&&renderLeg(i))}
-function routeCum(rk){const rt=C.route[rk];if(rt._cum)return rt._cum;const c=rt.coords,cd=[0],ct=[0];
+function routeCum(rk){return cumOf(C.route[rk])}
+function cumOf(rt){if(rt._cum)return rt._cum;const c=rt.coords,cd=[0],ct=[0];
   for(let k=1;k<c.length;k++){cd.push(cd[k-1]+hav(c[k-1][1],c[k-1][0],c[k][1],c[k][0]));ct.push(ct[k-1]+(rt.segs?rt.segs[k-1]:0))}
   if(!rt.segs){const t=cd[cd.length-1]||1;for(let k=0;k<ct.length;k++)ct[k]=cd[k]/t*rt.dur}return rt._cum={cd,ct}}
 function scNear(r){if(!SC||!scOn||!r.rk||!C.route[r.rk])return[];const ck=r.rk+'|'+scRange;if(SCN[ck])return SCN[ck];
@@ -1148,6 +1185,257 @@ $('#itin').addEventListener('click',e=>{if(e.target.dataset.key)openKey();const 
   if(d.usetime){const [i,hh]=d.usetime.split(':').map(Number),L0=S.legs[i],r=R[i];
     if(L0.mode==='depart')L0.dt=utcToInput(r.start+hh*3.6e6,S.stops[i].tz);else L0.buf=(+L0.buf||0)+hh*60;save();renderItin();changed()}});
 $('#keyDlg').addEventListener('close',()=>{if($('#keyDlg').returnValue==='save'){tomKey=$('#keyIn').value.trim();store.set('rt.tomtom',tomKey);C.tt={};plan()}});
+
+/* ---------- route planner ----------
+   Builds a whole trip from a few answers. It picks the route, splits it into driving days, places
+   overnight, charging and break stops, and sets departure times. It uses the same routing, weather
+   (forecast or past years), severe alerts, daylight, Supercharger and crime data as the rest of the app. */
+const PL={q:null,res:null,o:null,d:null};
+const BUFM={charge:30,break:20};
+const idxAt=(a,v)=>{let lo=0,hi=a.length-1;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<v)lo=m+1;else hi=m}return lo};
+const addDay=(ds,n)=>new Date(Date.parse(ds+'T12:00:00Z')+n*864e5).toISOString().slice(0,10);
+const todayStr=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
+const dayDiff=(a,b)=>Math.round((Date.parse(b+'T12:00:00Z')-Date.parse(a+'T12:00:00Z'))/864e5);
+const localDate=(ms,tz)=>utcToInput(ms,tz).slice(0,10);
+/* sunrise and sunset (UTC ms) around the given moment, from the standard solar position formulas */
+function sunTimes(lat,lon,ms){const rad=Math.PI/180,J0=2451545,lw=-lon*rad,phi=lat*rad,d=ms/864e5-.5+2440588-J0;
+  const n=Math.round(d-.0009-lw/(2*Math.PI)),ds=.0009+lw/(2*Math.PI)+n,M=rad*(357.5291+.98560028*ds);
+  const Cc=rad*(1.9148*Math.sin(M)+.02*Math.sin(2*M)+.0003*Math.sin(3*M)),Lm=M+Cc+rad*102.9372+Math.PI;
+  const dec=Math.asin(Math.sin(Lm)*Math.sin(rad*23.4397)),Jn=J0+ds+.0053*Math.sin(M)-.0069*Math.sin(2*Lm);
+  const cw=(Math.sin(-.833*rad)-Math.sin(phi)*Math.sin(dec))/(Math.cos(phi)*Math.cos(dec));
+  if(cw<-1)return{rise:-Infinity,set:Infinity};if(cw>1)return{rise:Infinity,set:-Infinity};
+  const w=Math.acos(cw)/(2*Math.PI),ms2=j=>(j+.5-2440588)*864e5;return{rise:ms2(Jn-w),set:ms2(Jn+w)}}
+const isDark=(lat,lon,ms)=>{const s=sunTimes(lat,lon,ms);return !(ms>=s.rise&&ms<=s.set)};
+/* county violent crime rate at a point (County Health Rankings data used by the crime overlay) */
+const CRC={};
+function crimeAt(lon,lat){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in CRC)return CRC[k];if(!CNTY)return null;
+  const f=CNTY.gj.features.find(f=>pip(lon,lat,f.geometry,f.bb));
+  return CRC[k]=f?{rate:CRIME[f.id]??null,name:`${f.properties.name} County, ${ST_FIPS[String(f.id).slice(0,2)]||''}`}:null}
+const HIGH_CRIME=550;
+async function loadSC(){if(SC)return SC;const j=await getJSON('https://supercharge.info/service/supercharge/allSites',{},90000);
+  return SC=j.filter(x=>x.gps&&['OPEN','EXPANDING','CLOSED_TEMP'].includes(x.status)).map(x=>({id:x.id,n:x.name,lat:x.gps.latitude,lon:x.gps.longitude,st:x.status,stalls:x.stallCount||0,kw:x.powerKilowatt||0,other:!!x.otherEVs,fac:x.facilityName||'',
+    addr:[x.address?.street,x.address?.city,x.address?.state].filter(Boolean).join(', ')}))}
+/* time zones along a route, from a few dozen points (one request) */
+async function tzAlong(rts){const pts=[];rts.forEach(rt=>{const n=rt.coords.length;for(let j=0;j<=24;j++){const k=Math.round(j*(n-1)/24);pts.push({rt,k,lat:rt.coords[k][1],lon:rt.coords[k][0]})}});
+  for(let o=0;o<pts.length;o+=50){const ch=pts.slice(o,o+50);
+    try{const j=await omJSON(`https://api.open-meteo.com/v1/forecast?latitude=${ch.map(p=>p.lat.toFixed(3)).join(',')}&longitude=${ch.map(p=>p.lon.toFixed(3)).join(',')}&timezone=auto&forecast_days=1&current=temperature_2m`);
+      const arr=Array.isArray(j)?j:[j];ch.forEach((p,i)=>p.tz=arr[i]?.timezone||null)}catch{}}
+  rts.forEach(rt=>rt._tz=pts.filter(p=>p.rt===rt&&p.tz))}
+const tzAtK=(rt,k,fb)=>{const L=rt._tz||[];return L.length?L.reduce((b,p)=>Math.abs(p.k-k)<Math.abs(b.k-k)?p:b).tz:fb||null};
+const coordAt=(rt,pos)=>{const k=idxAt(cumOf(rt).ct,pos);return{k,lat:rt.coords[k][1],lon:rt.coords[k][0]}};
+function routeLabel(rt){const m={};(rt.steps||[]).forEach(x=>{const l=roadLabel(x);if(l!=='Local roads'&&x.ref)m[l]=(m[l]||0)+x.dist});
+  const top=Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]);return top.length?'via '+top.join(' and '):'main roads'}
+/* Superchargers within 8 km of a route, with how far along the route each one is */
+function scAlong(rt){if(rt._sc)return rt._sc;const {cd,ct}=cumOf(rt),c=rt.coords,st=Math.max(1,Math.floor(c.length/3000));let bb=[1e9,1e9,-1e9,-1e9];
+  c.forEach(([x,y])=>{bb=[Math.min(bb[0],x),Math.min(bb[1],y),Math.max(bb[2],x),Math.max(bb[3],y)]});
+  const out=[];(SC||[]).forEach(s=>{if(s.st!=='OPEN'&&s.st!=='EXPANDING')return;if(s.lon<bb[0]-.1||s.lon>bb[2]+.1||s.lat<bb[1]-.1||s.lat>bb[3]+.1)return;
+    let best=1e9,bk=0;for(let k=0;k<c.length;k+=st){const d=Math.abs(c[k][1]-s.lat)+Math.abs(c[k][0]-s.lon)*.8;if(d<best){best=d;bk=k}}
+    const km=hav(s.lat,s.lon,c[bk][1],c[bk][0]);if(km<=8)out.push({s,k:bk,pos:ct[bk],km:cd[bk],off:km})});
+  return rt._sc=out.sort((a,b)=>a.pos-b.pos)}
+
+/* one candidate schedule on one route. opt.offs: start-time shift in hours per day; opt.shift: days later */
+function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o.tz,probs=[],notes=[];const offs=opt.offs||[],shift=opt.shift||0;
+  const usable=q.ev?q.range*.8:Infinity,speed=cd[cd.length-1]/T; // km per second
+  const startOf=(pos,i)=>{const c=coordAt(rt,pos),tz=tzAtK(rt,c.k,tz0),ds=addDay(q.leave,shift+i);
+    let t=q.avoidDark?sunTimes(c.lat,c.lon,zonedToUtc(ds+'T12:00',tz)).rise+20*6e4:zonedToUtc(ds+'T08:00',tz);
+    t+=(offs[i]||0)*36e5;if(i===0&&shift===0&&t<Date.now()+30*6e4)t=Math.ceil((Date.now()+30*6e4)/9e5)*9e5;return{t,tz,c,ds}};
+  const capOf=(pos,i,st)=>{let cap=q.maxH*3600;
+    if(q.avoidDark){const s=sunTimes(st.c.lat,st.c.lon,st.t),win=(s.set-20*6e4-st.t)/1000,allow=Math.floor(win/10800)*BUFM.break*60+(q.ev?Math.floor(win*speed/usable)*BUFM.charge*60:0);cap=Math.min(cap,win-allow)}
+    return cap};
+  // fewest driving days at the daily cap
+  let pos=0,N=0;while(pos<T-60&&N<45){const st=startOf(pos,N),cap=capOf(pos,N,st);if(cap<3600){probs.push(`There is too little daylight to drive on ${fD(st.t,st.tz)} near ${C.place[st.c.lat.toFixed(2)+','+st.c.lon.toFixed(2)]||'the route'} (avoid darkness is on).`);break}pos+=cap;N++}
+  if(N>=45)probs.push('This trip would take more than 45 days of driving at your daily limit.');
+  if(probs.length)return{probs,notes};
+  if(N>1&&T/N<q.minH*3600)probs.push(`To stay within ${q.avoidDark?'daylight and ':''}your ${q.maxH} h daily maximum, this trip needs ${N} driving days. That is about ${dur(T/N)} a day, less than your ${q.minH} h minimum.`);
+  // balanced days, with overnight stops snapped to a good place near each day's end
+  const days=[],stops=[];pos=0;const rsc=q.ev?scAlong(rt):[];
+  for(let i=0;i<N;i++){const st=startOf(pos,i),cap=capOf(pos,i,st);let end=i===N-1?T:pos+Math.min(cap,(T-pos)/(N-i));
+    if(i<N-1){const lo=end-45*60,hi=Math.min(end+10*60,pos+cap,T-1800);let pick=null;
+      if(q.ev){const c=rsc.filter(x=>x.pos>=lo&&x.pos<=hi&&(!q.avoidCrime||!((crimeAt(x.s.lon,x.s.lat)||{}).rate>=HIGH_CRIME)));if(c.length)pick=c.reduce((b,x)=>Math.abs(x.pos-end)<Math.abs(b.pos-end)?x:b)}
+      if(pick){end=pick.pos;stops.push({pos:end,type:'overnight',sc:pick.s,lat:pick.s.lat,lon:pick.s.lon,day:i})}
+      else{if(q.avoidCrime)end=calmPos(rt,end,lo,hi);const c=coordAt(rt,end);stops.push({pos:end,type:'overnight',lat:c.lat,lon:c.lon,day:i});if(q.ev)notes.push(`No Supercharger near the end of day ${i+1}; plan to charge overnight where you stay.`)}}
+    days.push({i,p0:pos,p1:end,date:st.ds});pos=end}
+  // charging stops for an electric vehicle (each day starts with a full charge)
+  if(q.ev)for(const d of days){let last=cd[idxAt(ct,d.p0)];const endKm=cd[idxAt(ct,d.p1)];
+    while(endKm-last>usable){const c=rsc.filter(x=>x.km>last+usable*.3&&x.km<=last+usable&&x.pos<d.p1-900&&(!q.avoidCrime||!((crimeAt(x.s.lon,x.s.lat)||{}).rate>=HIGH_CRIME)));
+      const c2=c.length?c:rsc.filter(x=>x.km>last+usable*.3&&x.km<=last+usable&&x.pos<d.p1-900);
+      if(!c2.length){const p=coordAt(rt,idxAt(cd,last)===0?0:ct[idxAt(cd,last)]);probs.push(`With a ${U.dist(q.range*1000)} range, no Supercharger is close enough to the route after ${C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(last*1000)+' into the trip'}. Try another route or a vehicle with more range.`);break}
+      const x=c2[c2.length-1];stops.push({pos:x.pos,type:'charge',sc:x.s,lat:x.s.lat,lon:x.s.lon,day:d.i});last=x.km}}
+  if(probs.length)return{probs,notes};
+  // break stops: split the longest stretch of driving until the count (or a 3 h stretch) is reached
+  const required=stops.length;let extra=q.stops==null?null:q.stops-required;
+  if(extra!=null&&extra<0){extra=0;probs.push(`This trip needs at least ${required} stop${required===1?'':'s'} (${[N>1?`${N-1} overnight`:'',stops.some(s=>s.type==='charge')?`${stops.filter(s=>s.type==='charge').length} for charging`:''].filter(Boolean).join(' and ')}), but you asked for ${q.stops}.`)}
+  const gaps=()=>{const g=[];days.forEach(d=>{const ps=[d.p0,...stops.filter(s=>s.day===d.i&&s.type!=='overnight').map(s=>s.pos).sort((a,b)=>a-b),d.p1];for(let k=0;k<ps.length-1;k++)g.push({a:ps[k],b:ps[k+1],day:d.i})});return g.sort((x,y)=>(y.b-y.a)-(x.b-x.a))};
+  let added=0;for(let n=0;n<40;n++){const g=gaps()[0];if(!g)break;if(extra==null?g.b-g.a<=3*3600:added>=extra)break;
+    if(g.b-g.a<40*60){notes.push(`Only ${added} of the ${extra} extra stops fit; more would leave stretches under 20 minutes.`);break}
+    let p=(g.a+g.b)/2;if(q.avoidCrime)p=calmPos(rt,p,p-20*60,p+20*60);const c=coordAt(rt,p);stops.push({pos:p,type:'break',lat:c.lat,lon:c.lon,day:g.day});added++}
+  stops.sort((a,b)=>a.pos-b.pos);
+  // timeline: when you pass each point along the route
+  const segs=[];let si=0;
+  days.forEach(d=>{const so=startOf(d.p0,d.i);let t=so.t,p=d.p0;d.start=t;d.tz=so.tz;d.tzE=tzAtK(rt,coordAt(rt,d.p1).k,so.tz);
+    stops.filter(s=>s.day===d.i&&s.type!=='overnight').forEach(s=>{segs.push({a:p,b:s.pos,t});s.arr=t+(s.pos-p)*1000;s.dep=s.arr+BUFM[s.type]*6e4;t=s.dep;p=s.pos});
+    segs.push({a:p,b:d.p1,t});d.end=t+(d.p1-p)*1000;d.drive=d.p1-d.p0;const ov=stops.find(s=>s.day===d.i&&s.type==='overnight');if(ov)ov.arr=d.end});
+  days.forEach((d,i)=>{if(i&&d.start<days[i-1].end+8*36e5)probs.push(`Day ${i+1} would start less than 8 hours after day ${i} ends.`)});
+  const etaAt=pos=>{const g=segs.find(s=>pos>=s.a&&pos<=s.b)||segs[segs.length-1];return g.t+(Math.min(pos,g.b)-g.a)*1000};
+  const arrive=days[N-1].end,tzD=tzAtK(rt,rt.coords.length-1,q.d.tz);
+  if(q.arrive&&localDate(arrive,tzD)>q.arrive)probs.push(`At up to ${q.maxH} h of driving a day${q.avoidDark?' in daylight':''}, this trip takes ${N} driving day${N>1?'s':''} and arrives ${fD(arrive,tzD)}, after your arrive-by date (${fD(zonedToUtc(q.arrive+'T12:00',tzD),tzD)}).`);
+  return{rt,days,stops,segs,etaAt,arrive,tzD,N,probs,notes,T}}
+/* move a stop within [lo,hi] (route seconds) away from high-crime counties, as close to p as possible */
+function calmPos(rt,p,lo,hi){if(!CNTY)return p;const cands=[];for(let x=lo;x<=hi;x+=300)cands.push(x);cands.sort((a,b)=>Math.abs(a-p)-Math.abs(b-p));
+  for(const x of cands){const c=coordAt(rt,x),cr=crimeAt(c.lon,c.lat);if(!cr||cr.rate==null||cr.rate<HIGH_CRIME)return x}return p}
+/* weather, alerts, darkness and crime along a schedule */
+function evalPts(rt){if(rt._ev)return rt._ev;const {ct}=cumOf(rt),T=ct[ct.length-1],n=Math.max(4,Math.ceil(T/2700)),out=[];
+  for(let j=0;j<=n;j++){const pos=T*j/n,c=coordAt(rt,pos);out.push({pos,lat:c.lat,lon:c.lon,k:c.lat.toFixed(2)+','+c.lon.toFixed(2),km:cumOf(rt).cd[c.k]*1000})}return rt._ev=out}
+function evalSched(sc,q){const pts=evalPts(sc.rt).map(p=>({...p,eta:sc.etaAt(p.pos)}));let wx=0,dark=0,crime=0,hist=0,miss=0;const hz=[];
+  pts.forEach(p=>{p.w=wxFor(p);let h=[];if(p.w&&!p.w.out)h=hazards(p.w,p);else if(p.w?.out){const c=climAt(p);if(c){h=climHazards(c);hist++}else miss++}else miss++;
+    (SEV||[]).forEach(a=>{if(!sevExact(a))return;const on=Date.parse(a.p.onset||a.p.effective),end=Date.parse(a.p.ends||a.p.expires);if((isFinite(end)&&p.eta>end)||(isFinite(on)&&p.eta<on))return;
+      if(sevShapes(a).some(s=>pip(p.lon,p.lat,s.g,s.bb)))h.push({t:a.p.event,s:3,alert:1})});
+    h=h.filter(x=>x.t!=='Driving after dark');const m=Math.max(0,...h.map(x=>x.s));wx+=m>=3?4:m>=2?1.5:m>=1?.2:0;
+    if(isDark(p.lat,p.lon,p.eta))dark++;const cr=q.avoidCrime||q.pref==='safest'?crimeAt(p.lon,p.lat):null;if(cr&&cr.rate>=HIGH_CRIME)crime++;
+    h.filter(x=>x.s>=2).forEach(x=>hz.push({t:x.t,s:x.s,p,hist:!!x.hist}))});
+  const step=sc.T/3600/(pts.length-1);
+  return{pts,wx,dark:dark*step,crime:crime*step,hist:hist/pts.length,miss:miss/pts.length,hz,
+    score:wx+(q.avoidDark?2:.3)*dark*step+(q.avoidCrime?1.5:.4)*crime*step+sc.T/3600*.15}}
+const dayOf=(sc,eta)=>Math.max(0,sc.days.findIndex(d=>eta<=d.end+60e3));
+
+async function runPlanner(q,say){const probs=[],filled=[],notes=[];
+  // fill in blanks
+  if(!q.o||!q.d)return{probs:['Choose both an origin and a destination.']};
+  if(hav(q.o.lat,q.o.lon,q.d.lat,q.d.lon)<1)return{probs:['The origin and destination are the same place.']};
+  if(!q.leave){q.leave=addDay(todayStr(),1);filled.push(`Leave on ${fD(zonedToUtc(q.leave+'T12:00',q.o.tz),q.o.tz)} (tomorrow)`)}
+  if(q.leave<todayStr())probs.push('Your leave date is in the past.');
+  if(q.maxH==null){q.maxH=q.minH!=null?Math.max(8,q.minH):8;filled.push(`At most ${q.maxH} h of driving a day`)}
+  if(q.minH==null){q.minH=Math.min(2,q.maxH);filled.push(`At least ${q.minH} h of driving a day (except a short last day)`)}
+  if(q.maxH<=0)probs.push('Your most driving per day must be more than 0 hours.');
+  if(q.minH>q.maxH)probs.push(`Your least driving per day (${q.minH} h) is more than your most (${q.maxH} h).`);
+  if(q.maxH>14)probs.push(`${q.maxH} hours of driving a day isn’t safe. Choose 14 hours or less.`);else if(q.maxH>11)notes.push(`${q.maxH} h of driving a day is a lot; commercial drivers are limited to 11.`);
+  if(q.arrive&&q.arrive<q.leave)probs.push('Your arrive-by date is before your leave date.');
+  if(q.ev&&!q.range){q.range=units==='imperial'?250*1.609:400;filled.push(`Electric vehicle range of ${U.dist(q.range*1000)}`)}
+  if(q.stops==null)filled.push('Stops: overnight and charging stops as needed, plus a break about every 3 hours of driving');
+  if(probs.length)return{probs,filled};
+  say('Finding routes…');
+  let rts;try{rts=(await osrm([q.o,q.d],true)).routes}catch(e){return{probs:['No drivable route was found between these places.'],filled}}
+  rts.forEach((rt,i)=>{rt.alt=i;rt.label=routeLabel(rt)});
+  say('Checking time zones and daylight…');await tzAlong(rts);
+  if(q.ev){say('Loading Supercharger locations…');try{await loadSC()}catch{return{probs:['Supercharger locations could not be loaded, so charging stops can’t be planned. Try again later.'],filled}}}
+  if(q.avoidCrime||q.pref==='safest'){say('Loading county crime data…');try{await getCounties()}catch{notes.push('County crime data could not be loaded, so crime was not considered.')}}
+  const cands=rts.map(rt=>schedule(rt,q)).filter(Boolean);const ok=cands.filter(s=>!s.probs.length);
+  if(!ok.length){const pick=cands.sort((a,b)=>a.probs.length-b.probs.length)[0];return{probs:pick.probs,filled,why:'every route'}}
+  // weather along the candidates (forecast, or past years beyond it) and severe alerts
+  say('Getting weather along the way…');const all=ok.flatMap(sc=>evalPts(sc.rt).map(p=>({...p,eta:sc.etaAt(p.pos)})));
+  const we=await fetchWx(all);await fetchSevere();await sevPrepare();
+  all.forEach(p=>p.w=wxFor(p));if(all.some(p=>p.w?.out)){say('Looking up past years’ weather for dates beyond the forecast…');await fetchClim(all.filter(p=>p.w?.out&&!(climKey(p) in C.clim)))}
+  if(we)notes.push('Some forecasts could not be loaded ('+we+'), so weather may be missing from this plan.');
+  ok.forEach(sc=>sc.ev=evalSched(sc,q));
+  // choose the route
+  const by={fastest:s=>s.rt.dur,shortest:s=>s.rt.dist,safest:s=>s.ev.score},key0=by[q.pref]||by.fastest;
+  let best=[...ok].sort((a,b)=>key0(a)-key0(b))[0];
+  if(q.pref!=='safest'&&(q.avoidWx||q.avoidCrime||q.avoidDark)){const base=key0(best);
+    const better=ok.filter(s=>s!==best&&key0(s)<=base*1.12&&s.ev.score<best.ev.score-1.5).sort((a,b)=>a.ev.score-b.ev.score)[0];
+    if(better){notes.push(`Chose the route ${better.rt.label} over the slightly ${q.pref==='shortest'?'shorter':'faster'} route ${best.rt.label} because it has less ${[q.avoidWx&&better.ev.wx<best.ev.wx?'bad weather':'',q.avoidCrime&&better.ev.crime<best.ev.crime?'driving through high-crime counties':'',q.avoidDark&&better.ev.dark<best.ev.dark?'driving after dark':''].filter(Boolean).join(' and ')||'risk'}.`);best=better}}
+  // shift days and start times to dodge forecast weather
+  let shifted=null;
+  if(q.avoidWx&&best.ev.wx>0){const forecastOnly=best.ev.hist<.5;
+    if(!forecastOnly)notes.push('Most of this trip is beyond the 16-day forecast, so departure times were not adjusted for weather. Typical conditions from past years are shown instead.');
+    else{say('Trying other departure times to avoid bad weather…');const spare=q.arrive?Math.max(0,dayDiff(localDate(best.arrive,best.tzD),q.arrive)):0;let cur=best;cur.shift=0;cur.offs=[];
+      const tryS=(shift,offs)=>{const t=schedule(best.rt,q,{shift,offs});if(t.probs.length)return null;t.shift=shift;t.offs=offs;t.ev=evalSched(t,q);return t};
+      for(let s=1;s<=Math.min(spare,3);s++){const t=tryS(s,[]);if(t&&t.ev.score<cur.ev.score-1)cur=t}
+      for(let i=0;i<cur.N;i++){let bi=cur;for(const h of [-1,1,2,-2,3]){const o=cur.offs.slice();o[i]=h;const t=tryS(cur.shift,o);if(t&&t.ev.score<bi.ev.score-.5)bi=t}cur=bi}
+      if(cur!==best){shifted={from:best,to:cur};best=cur}}}
+  if(shifted){const d=shifted.to.days[0].date!==shifted.from.days[0].date;notes.push(`${d?`Leaving ${fD(shifted.to.days[0].start,q.o.tz)} instead of ${fD(shifted.from.days[0].start,q.o.tz)}`:'Adjusted departure times'} to avoid forecast weather.`)}
+  // stop names
+  say('Naming stops…');await pool(best.stops,3,async s=>{s.name=s.sc?`${s.sc.n} Supercharger`:(await placeName(s.lat,s.lon))||`${U.dist(cumOf(best.rt).cd[coordAt(best.rt,s.pos).k]*1000)} along the route`});
+  if(q.avoidCrime&&CNTY)best.stops.forEach(s=>{const cr=crimeAt(s.lon,s.lat);if(cr&&cr.rate>=HIGH_CRIME)notes.push(`${s.name} is in ${cr.name}, a high-crime county; no lower-crime spot was close enough.`)});
+  if(q.arrive){const sp=dayDiff(localDate(best.arrive,best.tzD),q.arrive);if(sp>0)notes.push(`You’ll arrive ${sp} day${sp>1?'s':''} before your arrive-by date, so you have room for rest days or a later start.`)}
+  if(q.avoidDark&&best.ev.dark>.1)notes.push(`About ${dur(best.ev.dark*3600)} of driving is still after dark.`);
+  if(!q.avoidDark&&best.ev.dark>.5)notes.push(`About ${dur(best.ev.dark*3600)} of driving is after dark. Turn on “avoid driving in darkness” to plan around it.`);
+  if(best.N===1&&best.T<q.minH*3600)notes.push(`This trip is only ${dur(best.T)} of driving, less than your daily minimum, so it’s planned as one day.`);
+  if(best.ev.hist>.5)notes.push('Most of this trip is more than about 16 days away, so weather is based on past years, not a forecast. It is for planning only and may not match actual conditions.');
+  return{q,sc:best,alts:ok.filter(s=>s.rt!==best.rt),filled,notes:[...notes,...best.notes],probs:[]}}
+
+/* turn a schedule into the app's stops and legs */
+function planToTrip(res){const {q,sc}=res,rt=sc.rt,tzK=k=>tzAtK(rt,k,q.o.tz);
+  const mk=(p,name,k)=>({id:uid(),name,lat:+p.lat.toFixed(5),lon:+p.lon.toFixed(5),cc:isUS(p)?'US':'',tz:tzK(k)});
+  const stops=[{...mk(q.o,q.o.name,0),cc:q.o.cc||'',tz:tzK(0)},...sc.stops.map(s=>mk(s,s.name,coordAt(rt,s.pos).k)),{...mk(q.d,q.d.name,rt.coords.length-1),cc:q.d.cc||''}];
+  const pts=[0,...sc.stops.map(s=>s.pos),sc.T],legs=[];
+  for(let j=0;j<stops.length-1;j++){const prev=sc.stops[j-1],L=!prev||prev.type==='overnight'?{mode:'depart',dt:utcToInput(j===0?sc.days[0].start:sc.days[prev.day+1].start,stops[j].tz),buf:0}:{mode:'continue',dt:'',buf:BUFM[prev.type]};
+    if(rt.alt){const m=coordAt(rt,(pts[j]+pts[j+1])/2);L.via={lat:+m.lat.toFixed(5),lon:+m.lon.toFixed(5),label:'planned route',for:key(stops[j])+'>'+key(stops[j+1])}}
+    legs.push(L)}
+  const types=sc.stops.map(s=>s.type);
+  return{stops,legs,plan:{made:Date.now(),label:`${short(q.o.name)} → ${short(q.d.name)}`,route:rt.label,pref:q.pref,avoid:[q.avoidWx&&'significant weather',q.avoidDark&&'driving in darkness',q.avoidCrime&&'high-crime areas'].filter(Boolean),
+    ev:!!q.ev,days:sc.N,types,notes:res.notes,filled:res.filled,q:{...q,o:{...q.o},d:{...q.d}}}}}
+
+/* ---------- planner dialog ---------- */
+const pqPlace={};
+function pqAuto(id){const inp=$('#'+id),ul=inp.nextElementSibling;let ac=null,tm=0,list=[];
+  const show=(l,final)=>{list=l;ul.hidden=!l.length&&final;ul.innerHTML=l.map((r,k)=>`<li role="option" data-k="${k}">${esc(short(r.name))}<br><small>${esc(r.name.split(',').slice(2).join(',').trim()||r.type||'')}</small></li>`).join('')+(final?'':'<li class="mute">Searching…</li>');inp.setAttribute('aria-expanded',!ul.hidden)};
+  inp.addEventListener('input',()=>{pqPlace[id]=null;clearTimeout(tm);const v=inp.value.trim();if(v.length<2){ul.hidden=true;return}
+    tm=setTimeout(()=>{if(ac)ac.abort();ac=new AbortController();geocode(v,ac.signal,show)},220)});
+  const pick=k=>{const r=list[k];if(!r)return;pqPlace[id]={name:r.name,lat:r.lat,lon:r.lon,cc:r.cc,tz:r.tz||null};inp.value=r.name;ul.hidden=true;inp.setAttribute('aria-expanded','false')};
+  ul.addEventListener('mousedown',e=>{const li=e.target.closest('[data-k]');if(li){e.preventDefault();pick(+li.dataset.k)}});
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!ul.hidden&&list.length){e.preventDefault();pick(0)}if(e.key==='Escape'&&!ul.hidden){e.stopPropagation();e.preventDefault();ul.hidden=true}});
+  inp.addEventListener('blur',()=>setTimeout(()=>ul.hidden=true,150))}
+function openPlanner(){const f=$('#planForm'),last=S.plan?.q,a=S.stops[0],b=S.stops[S.stops.length-1];
+  const setP=(id,p)=>{pqPlace[id]=p&&p.lat!=null?{name:p.name,lat:p.lat,lon:p.lon,cc:p.cc||'',tz:p.tz||null}:null;$('#'+id).value=pqPlace[id]?.name||''};
+  setP('pqO',a?.lat!=null?a:last?.o);setP('pqD',b?.lat!=null&&S.stops.length>1?b:last?.d);
+  $('#pqL').value=last?.leave&&last.leave>=todayStr()?last.leave:addDay(todayStr(),1);$('#pqL').min=todayStr();$('#pqA').value='';$('#pqA').min=todayStr();
+  if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqEV').checked=!!last.ev;
+    f.querySelector(`[name=pqPref][value=${last.pref||'fastest'}]`).checked=true;$('#pqWx').checked=!!last.avoidWx;$('#pqDark').checked=!!last.avoidDark;$('#pqCrime').checked=!!last.avoidCrime}
+  $('#pqRangeU').textContent=units==='imperial'?'miles':'km';$('#pqRange').placeholder=units==='imperial'?'250':'400';$('#pqRangeW').hidden=!$('#pqEV').checked;
+  $('#pqErr').textContent='';f.hidden=false;$('#pqOut').hidden=true;$('#planDlg').showModal()}
+function readQ(){const num=id=>{const v=$('#'+id).value.trim();return v===''?null:+v};const errs=[];
+  const o=pqPlace.pqO,d=pqPlace.pqD;if(!o)errs.push($('#pqO').value.trim()?'Pick your origin from the suggestions.':'Enter an origin.');if(!d)errs.push($('#pqD').value.trim()?'Pick your destination from the suggestions.':'Enter a destination.');
+  ['pqMin','pqMax','pqStops','pqRange'].forEach(id=>{const v=num(id);if(v!=null&&(!isFinite(v)||v<0))errs.push('Numbers can’t be negative.')});
+  const rng=num('pqRange');
+  return{errs:[...new Set(errs)],q:{o,d,leave:$('#pqL').value||null,arrive:$('#pqA').value||null,minH:num('pqMin'),maxH:num('pqMax'),stops:num('pqStops')!=null?Math.round(num('pqStops')):null,
+    ev:$('#pqEV').checked,range:$('#pqEV').checked&&rng?rng*(units==='imperial'?1.609:1):null,pref:($('#planForm').querySelector('[name=pqPref]:checked')||{}).value||'fastest',
+    avoidWx:$('#pqWx').checked,avoidDark:$('#pqDark').checked,avoidCrime:$('#pqCrime').checked}}}
+let planSeq2=0;
+async function goPlanner(){const {errs,q}=readQ();if(errs.length){$('#pqErr').textContent=errs.join(' ');return}
+  const seq=++planSeq2;$('#planForm').hidden=true;const out=$('#pqOut');out.hidden=false;
+  out.innerHTML='<h2 style="margin-top:0">Planning your trip</h2><p class="mute" id="pqSay" role="status">Starting…</p>';
+  let res;try{res=await runPlanner(q,t=>{if(seq===planSeq2&&$('#pqSay'))$('#pqSay').textContent=t})}catch(e){res={probs:['Something went wrong while planning: '+e.message+'. Check your connection and try again.']}}
+  if(seq!==planSeq2)return;PL.res=res;out.innerHTML=planResultHTML(res);$('#pqOut h2')?.focus()}
+function planResultHTML(res){const back='<button class="btn" type="button" data-pq="back">Change answers</button>';
+  if(res.probs.length)return `<h2 tabindex="-1" style="margin-top:0">This trip isn’t possible as entered</h2><div class="pqbad"><ul>${res.probs.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>
+    ${res.filled?.length?`<p class="mute">Filled in for you: ${esc(res.filled.join('; '))}.</p>`:''}<div class="links" style="justify-content:flex-end">${back}</div>`;
+  const {q,sc}=res,tz=q.o.tz,ev=sc.ev,nm=s=>esc(short(s));let h=`<h2 tabindex="-1" style="margin-top:0">${nm(q.o.name)} → ${nm(q.d.name)}</h2>
+   <div class="pqsum"><div><span>Route</span><b>${esc(sc.rt.label)}</b></div><div><span>Distance</span><b>${U.dist(sc.rt.dist)}</b></div><div><span>Driving</span><b>${dur(sc.T)}</b></div><div><span>Days</span><b>${sc.N}</b></div>
+   <div><span>Leave</span><b>${fD(sc.days[0].start,sc.days[0].tz)}, ${fT(sc.days[0].start,sc.days[0].tz)}</b></div><div><span>Arrive</span><b>${fD(sc.arrive,sc.tzD)}, ${fT(sc.arrive,sc.tzD)}</b></div></div>`;
+  if(res.filled.length)h+=`<p class="mute"><b>Filled in for you:</b> ${esc(res.filled.join('; '))}.</p>`;
+  if(res.notes.length)h+=`<ul class="pqnotes">${res.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`;
+  const icon={overnight:'Overnight',charge:'Charge',break:'Break'};
+  h+='<ol class="pqdays">'+sc.days.map((d,i)=>{const from=i?sc.stops.find(s=>s.day===i-1&&s.type==='overnight'):null,to=sc.stops.find(s=>s.day===i&&s.type==='overnight');
+    const mid=sc.stops.filter(s=>s.day===i&&s.type!=='overnight');const hz=[...new Set(ev.hz.filter(x=>dayOf(sc,x.p.eta)===i).map(x=>x.t))];
+    const zs=d.tz!==d.tzE?' '+(fmt(d.start,d.tz,{timeZoneName:'short'}).split(' ').pop()):'',ze=d.tz!==d.tzE?' '+(fmt(d.end,d.tzE,{timeZoneName:'short'}).split(' ').pop()):'';
+    return `<li><div class="pqdh"><b>Day ${i+1} · ${fD(d.start,d.tz)}</b><span>${dur(d.drive)} driving</span></div>
+      <div>Leave ${nm(from?from.name:q.o.name)} at ${fT(d.start,d.tz)}${zs} → ${to?`${nm(to.name)} <span class="pqt">Overnight</span>`:nm(q.d.name)} by ${fT(d.end,d.tzE)}${ze}</div>
+      ${mid.length?`<div class="mute">${mid.map(s=>`${icon[s.type]}: ${nm(s.name)} (${BUFM[s.type]} min)`).join(' · ')}</div>`:''}
+      ${hz.length?`<div class="pqhz">${hz.slice(0,4).map(t=>esc(t)).join(' · ')}</div>`:''}</li>`}).join('')+'</ol>';
+  if(ev.hz.length){const legsHint=ev.hist>.5?'These come from past years’ weather.':'After you use this plan, each affected leg suggests other routes and departure times.';
+    h+=`<p class="pqwarn">Some stretches have hazards. ${legsHint}</p>`}
+  if(res.alts.length)h+=`<p class="mute">Other routes considered: ${res.alts.map(a=>`${esc(a.rt.label)} (${dur(a.T)}, ${U.dist(a.rt.dist)})`).join('; ')}.</p>`;
+  h+=`<p class="mute">Stop times include ${BUFM.break} minutes for breaks${q.ev?` and ${BUFM.charge} for charging`:''}. You can change any stop or time after you use the plan.</p>
+   <div class="links" style="justify-content:flex-end">${back}<button class="btn pri" type="button" data-pq="use">Use this plan</button></div>`;
+  return h}
+function usePlan(){const res=PL.res;if(!res?.sc)return;store.set('rt.prev',S);const t=planToTrip(res);S={stops:t.stops,legs:t.legs,plan:t.plan};R=[];fitSig='';save();$('#planDlg').close();renderItin();plan();
+  $('#sharedBar').innerHTML='<span>Your planned trip is loaded. Your previous trip was saved.</span><button class="btn" id="restorePrev">Restore previous trip</button>';$('#sharedBar').hidden=false}
+/* plan summary above the itinerary: what was planned and which legs need attention */
+function renderPlanSum(){const el=$('#planSum');if(!el)return;const p=S.plan;if(!p){el.innerHTML='';return}
+  const att=R.map((r,i)=>{if(!r||r.err||!r.samples)return null;const [c,t]=legStatus(r);return /bad|warn/.test(c)?{i,c,t}:null}).filter(Boolean);
+  el.innerHTML=`<details class="plansum" ${S.planOpen===false?'':'open'}><summary><b>Planned trip</b><span class="mute">${esc(p.label)} · ${esc(p.pref)} route ${esc(p.route)} · ${p.days} day${p.days>1?'s':''}</span></summary>
+   ${p.avoid.length?`<p>Avoiding ${esc(p.avoid.join(', '))}.</p>`:''}${p.notes.length?`<ul>${p.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
+   ${att.length?`<p><b>Legs that need attention</b></p><ul class="pqatt">${att.map(a=>`<li><span class="badge ${a.c}">${esc(a.t)}</span> <a href="#leg${a.i}" data-goleg="${a.i}">Leg ${a.i+1}: ${esc(short(S.stops[a.i].name))} → ${esc(short(S.stops[a.i+1].name))}</a></li>`).join('')}</ul><p class="mute">Open a leg to see its advice, other routes and departure times.</p>`:R.length&&R.every(r=>r&&r.samples)?'<p>No legs need special attention right now.</p>':''}
+   <div class="links"><button class="btn" data-replan="1">Plan again</button></div></details>`}
+
+pqAuto('pqO');pqAuto('pqD');
+$('#planBtn').addEventListener('click',openPlanner);
+$('#pqGo').addEventListener('click',goPlanner);
+$('#pqEV').addEventListener('change',()=>{$('#pqRangeW').hidden=!$('#pqEV').checked});
+$('#pqOut').addEventListener('click',e=>{const b=e.target.closest('[data-pq]');if(!b)return;if(b.dataset.pq==='back'){planSeq2++;$('#pqOut').hidden=true;$('#planForm').hidden=false}else if(b.dataset.pq==='use')usePlan()});
+$('#planDlg').addEventListener('close',()=>{planSeq2++});
+$('#planSum').addEventListener('click',e=>{const r=e.target.closest('[data-replan]');if(r){openPlanner();return}const g=e.target.closest('[data-goleg]');if(g){e.preventDefault();const i=+g.dataset.goleg;setFold(i,false);save();renderFoldBar();$('#leg'+i).scrollIntoView({behavior:'smooth',block:'start'})}});
+$('#planSum').addEventListener('toggle',e=>{if(e.target.classList.contains('plansum')){S.planOpen=e.target.open;save()}},true);
 
 new ResizeObserver(()=>map&&map.invalidateSize()).observe($('#mapwrap'));
 renderUnits();openShared().finally(()=>{renderItin();plan()});
