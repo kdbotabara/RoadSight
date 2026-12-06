@@ -34,7 +34,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
   - Suggested alternate routes.
   - County violent crime overlay (toggle).
   - Tesla Superchargers near the route (toggle).
-  - Stops & services (toggle): gas, food, lodging, truck stops, rest areas and service plazas within about a mile of the route, grouped by exit so one marker shows what each exit offers. Filter by type; zoomed out, only exits with at least two kinds of service, truck stops and rest areas are shown. Click a marker for names, when you'd reach it and directions.
+  - Stops & services (toggle): gas, food, lodging, truck stops, rest areas and service plazas within about a mile of the route, grouped by exit so one marker shows what each exit offers. Filter by type. Where markers would overlap, the busiest exits, truck stops and rest areas are shown first; zoom in to see more. Click a marker for names, when you'd reach it and directions. The places ship with the app (no live map server needed).
 
 ## Using it
 
@@ -53,7 +53,8 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Past years' weather (trips more than 7 days out) | [NOAA NCEI Global Historical Climatology Network – Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) station records, 2016–2025, precomputed into `climate.bin.gz` (about 0.7 MB) by `tools/build_climate.sh` |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Work zones | State feeds listed in the [USDOT WZDx feed registry](https://data.transportation.gov/d/69qe-yiui) that need no key |
-| Towns, service areas and the stops & services overlay | [OpenStreetMap](https://www.openstreetmap.org/) via the [Overpass API](https://overpass-api.de/) |
+| Stops & services overlay | [Overture Maps Foundation](https://overturemaps.org/) places (CDLA-Permissive-2.0), near major US roads, prebuilt into `stops/` by `tools/build_stops.py` |
+| Towns and service areas for planned stops | [OpenStreetMap](https://www.openstreetmap.org/) via the [Overpass API](https://overpass-api.de/) |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
 | Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
 | Crime overlay | [County Health Rankings](https://www.countyhealthrankings.org/) 2022 release: FBI Uniform Crime Reporting violent crime per 100,000 residents (2014 and 2016 average), embedded in the page |
@@ -62,6 +63,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 
 ## Limitations
 
+- The stops & services places are a snapshot (see `stops/index.json` for the date). Run `tools/build_stops.py` every few months to refresh them. Eateries are limited to a few per square kilometer in busy areas, and truck stops are recognized by category and by chain name, so some independents may show as plain gas stations.
 - Work zone coverage depends on the state. Many state feeds need a key or block reading from web pages, so for those states the leg links to the state road report instead (a TomTom key fills most of the gap). Construction schedules change often; check again the day you leave.
 - Drive times assume normal traffic. Live traffic needs the optional TomTom key.
 - Forecast hazards are estimates from model forecasts. Always check official state road reports (linked in each leg) before you set off.
@@ -74,6 +76,8 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 
 ## Attribution
 
+Places in the stops & services overlay: © Overture Maps Foundation (CDLA-Permissive-2.0).
+
 Weather forecasts and alerts: NOAA National Weather Service. Outlooks: NOAA Climate Prediction Center. Past weather: NOAA National Centers for Environmental Information, Global Historical Climatology Network – Daily (doi:10.7289/V5D21VHZ), via the NOAA Open Data Dissemination program on AWS. NOAA data is public domain; NOAA does not endorse RoadSight.
 
 ## Remaining issues before monetizing
@@ -83,7 +87,7 @@ These services have terms that may not allow, or may limit, use in an app with a
 - **Place search: Photon (komoot) and Nominatim (OpenStreetMap Foundation)** are free public servers with fair-use policies (Nominatim allows at most 1 request per second and no heavy use). A commercial app should use a paid or self-hosted geocoder.
 - **Routing: the OSRM public demo server** is meant for demos and light use, not production apps.
 - **Map tiles: Esri World Street Map** needs an ArcGIS account for commercial use. OpenTopoMap and CARTO also have usage terms for commercial traffic.
-- **Overpass API (OpenStreetMap)** is a shared public server with fair-use limits.
+- **Overpass API (OpenStreetMap)** is a shared public server with fair-use limits. Only the route planner still uses it, to find towns for stops; it falls back to Supercharger sites when it's unavailable.
 - **TomTom** (optional, the user's own key) has its own free-tier terms.
 
 This project is not affiliated with Tesla, the FBI, NOAA, the National Weather Service or any data provider.
