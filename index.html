@@ -1016,7 +1016,7 @@ function fxFrame(now){fxRaf=0;if(!map||!fxCv)return;const sz=map.getSize(),dpr=M
 function renderUnits(){document.querySelectorAll('#units button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.u===units))}
 $('#units').addEventListener('click',e=>{const u=e.target.dataset.u;if(!u)return;units=u;store.set('rt.units',u);renderUnits();compute();renderItin();renderSCCtl()});
 /* ---------- share links: the trip, compressed into the link's #trip= part ---------- */
-const SITE='https://kdbotabara.github.io/RoadTripPlanner/';
+const SITE='https://kdbotabara.github.io/RoadSight/';
 const b64u={enc:b=>{let s='';new Uint8Array(b).forEach(c=>s+=String.fromCharCode(c));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')},
   dec:t=>{const s=atob(t.replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(s,c=>c.charCodeAt(0))}};
 async function zip(str,mode){const cs=mode==='d'?new DecompressionStream('deflate-raw'):new CompressionStream('deflate-raw');
