@@ -193,6 +193,46 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
 @media(max-width:900px){main{grid-template-columns:1fr}#mapwrap{position:relative;height:46vh;min-height:300px;border-left:0;border-bottom:1px solid var(--line);order:-1}}
 @media(max-width:600px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.leg{margin-left:12px;padding-left:14px}.trip{grid-template-columns:1fr 1fr}}
 @media(prefers-reduced-motion:no-preference){.card{animation:in .3s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+
+/* ---------- phones (700px and narrower). Everything below applies only at this size; the desktop layout is unchanged. ---------- */
+.layersctl{display:none}
+@media(max-width:700px){
+  header{padding:10px 14px 12px;gap:8px 12px;border-bottom-width:4px}
+  header h1{font-size:24px}header p{display:none}
+  header .hctl{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
+  header .btn,header .seg button{min-height:40px;padding:6px 10px;font-size:14px}
+  header #planBtn{order:-1;grid-column:1/-1}
+  header .seg{display:flex}header .seg button{flex:1}
+  #mapwrap{height:52vh;min-height:320px}
+  /* overlay toggles live behind one Layers button */
+  .layersctl{display:block}
+  #map .crctl{display:none}
+  #mapwrap.layers-open #map .crctl{display:block;max-width:none;width:calc(100vw - 92px)}
+  #mapwrap.layers-open .leaflet-top.leaflet-right{max-height:calc(100% - 20px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:6px}
+  .layersbtn{display:flex;align-items:center;gap:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;padding:8px 12px;min-height:44px;font:600 15px/1 Overpass,system-ui,sans-serif}
+  .layersbtn svg{flex:none}.layersbtn .n{background:var(--sign);color:var(--signink);border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
+  /* weather key: just its title until tapped */
+  #fxkey{font-size:12px;padding:6px 10px;bottom:22px;max-width:calc(100% - 20px)}
+  #fxkey:not(.open) .fxi,#fxkey:not(.open) .fxh2{display:none}
+  #fxkey .fxh b{cursor:pointer}#fxkey .fxh b::after{content:" ▸";color:var(--mute)}#fxkey.open .fxh b::after{content:" ▾"}
+  #fxkey .fxh button{min-height:32px;padding:4px 8px;font-size:12px}
+  .leaflet-control-attribution{font-size:9px!important;line-height:1.3!important;max-width:60%}
+  .leaflet-touch .leaflet-bar a{width:36px;height:36px;line-height:36px}
+  /* itinerary */
+  .stop{grid-template-columns:36px minmax(0,1fr) auto;gap:8px;padding:8px}
+  .stop button{min-width:34px}
+  /* route planner: full screen */
+  #planDlg{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;border:0;padding:14px 14px 18px}
+  #planDlg .links{position:sticky;bottom:-18px;background:var(--paper);padding:10px 0 4px;margin:0;box-shadow:0 -8px 12px -10px #0003}
+  /* route comparison: one card per route */
+  .pqtw{overflow:visible}.pqtab thead{display:none}
+  .pqtab,.pqtab tbody,.pqtab tr{display:block}
+  .pqtab tr{border:1px solid var(--line);border-radius:10px;margin:0 0 8px;padding:8px 10px;display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+  .pqtab tr.on{border-color:var(--sign);background:color-mix(in srgb,var(--sign) 14%,var(--paper))}
+  .pqtab td{border:0;padding:0;display:block;font-size:14px}.pqtab tr.on td{background:none}
+  .pqtab td:first-child{grid-column:1/-1;padding-bottom:2px}
+  .pqtab td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--mute);font-weight:600}
+}
 </style>
 </head>
 <body>
@@ -1090,8 +1130,17 @@ const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('scri
 function crimeInit(){map.createPane('crime').style.zIndex=350;
   const C2=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl');L.DomEvent.disableClickPropagation(d);
     d.addEventListener('click',e=>{if(e.target.closest('button'))setCrime(!crimeOn)});d.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS')crKeyOpen=e.target.open},true);return d}});
-  crimeCtl=new C2().addTo(map);renderCrimeCtl();if(crimeOn)setCrime(true);scInit();svcInit()}
-function renderCrimeCtl(msg){if(!crimeCtl)return;const d=crimeCtl.getContainer();
+  crimeCtl=new C2().addTo(map);renderCrimeCtl();if(crimeOn)setCrime(true);scInit();svcInit();layersInit()}
+/* phones: one Layers button opens the overlay toggles (CSS hides it on wider screens) */
+var layersCtl=null;
+function layersInit(){const C6=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','layersctl');L.DomEvent.disableClickPropagation(d);
+    d.addEventListener('click',e=>{if(!e.target.closest('.layersbtn'))return;e.stopPropagation();const o=$('#mapwrap').classList.toggle('layers-open');renderLayersBtn();if(o)$('#mapwrap .leaflet-top.leaflet-right').scrollTop=0});return d}});
+  layersCtl=new C6().addTo(map);const c=layersCtl.getContainer();c.parentNode.prepend(c);renderLayersBtn();
+  map.on('click',e=>{const t=e.originalEvent?.target;if(t&&(!t.isConnected||t.closest?.('.leaflet-control')))return;  // taps on a toggle that just redrew itself
+    if($('#mapwrap').classList.contains('layers-open')){$('#mapwrap').classList.remove('layers-open');renderLayersBtn()}})}
+function renderLayersBtn(){if(!layersCtl)return;const n=[sevOn,crimeOn,scOn,svcOn].filter(Boolean).length,o=$('#mapwrap').classList.contains('layers-open');
+  layersCtl.getContainer().innerHTML=`<button class="layersbtn" aria-expanded="${o}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8.5 12 14l10-5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m2 13 10 5.5L22 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>${o?'Close':'Layers'}${n&&!o?`<span class="n">${n} on</span>`:''}</button>`}
+function renderCrimeCtl(msg){renderLayersBtn();if(!crimeCtl)return;const d=crimeCtl.getContainer();
   d.innerHTML=`<button aria-pressed="${crimeOn}"><span class="tg"></span>Crime overlay</button>`+(crimeOn||msg?`<div class="crkey">${msg?`<p>${esc(msg)}</p>`:`<details ${crKeyOpen?'open':''}><summary>Violent crime per 100,000 people, by county</summary><div class="crkey" style="padding:6px 0 0">
     ${CR_CLASS.map(([a,b,o])=>`<span class="crr"><i style="background:rgba(200,20,20,${o})"></i>${b>1e8?a+' or more':a+'–'+b}</span>`).join('')}
     <span class="crr"><i class="nd"></i>No data</span><small>US county median about 205. ${esc(CRIME_SRC)}. County-wide averages, not neighbourhood risk; reporting varies by agency.</small></div></details>`}</div>`:'')}
@@ -1192,7 +1241,7 @@ function sevInit(){map.createPane('sev').style.zIndex=380;sevRend=L.canvas({pane
   const C4=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl sevctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
     d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSev(!sevOn)});return d}});
   sevCtl=new C4().addTo(map);renderSevCtl();if(sevOn)setSev(true)}
-function renderSevCtl(){if(!sevCtl)return;const d=sevCtl.getContainer(),n=new Set(R.flatMap(r=>r&&r.coords?legSevere(r).map(h=>h.id):[])).size;
+function renderSevCtl(){renderLayersBtn();if(!sevCtl)return;const d=sevCtl.getContainer(),n=new Set(R.flatMap(r=>r&&r.coords?legSevere(r).map(h=>h.id):[])).size;
   const sw=(c,t)=>`<span class="crr"><i style="background:${c};opacity:.8"></i>${t}</span>`;
   d.innerHTML=`<button class="tgb" aria-pressed="${sevOn}"><span class="tg"></span>Severe weather alerts${n?` <span class="sev-s">${n} on route</span>`:''}</button>`+(sevOn?`<div class="crkey">${sevLoading?'<p>Loading alerts…</p>':sevErr&&!SEV?`<p>${esc(sevErr)}</p>`:
     `<p style="margin:0 0 6px">${SEV?SEV.length:0} severe or extreme alert${SEV?.length===1?'':'s'} active in the US${n?`, <b>${n} on your route</b>`:''}.</p>${sw('#a3125a','Tornado, hurricane, extreme')}${sw('#d7263d','Warning')}${sw('#e07b00','Watch')}${sw('#7b3fa0','Other')}
@@ -1218,7 +1267,7 @@ function scInit(){scLayer=L.layerGroup();const C3=L.Control.extend({options:{pos
     d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSC(!scOn)});
     d.addEventListener('change',e=>{if(e.target.id==='scr'){scRange=+e.target.value;store.set('rt.scr',scRange);drawSC();R.forEach((r,i)=>r&&renderLeg(i))}});return d}});
   scCtl=new C3().addTo(map);renderSCCtl();if(scOn)setSC(true)}
-function renderSCCtl(){if(!scCtl)return;const d=scCtl.getContainer(),n=new Set(R.flatMap(r=>r&&r.coords?scNear(r).map(x=>x.s.id):[])).size;
+function renderSCCtl(){renderLayersBtn();if(!scCtl)return;const d=scCtl.getContainer(),n=new Set(R.flatMap(r=>r&&r.coords?scNear(r).map(x=>x.s.id):[])).size;
   const lab=km=>units==='imperial'?Math.round(km/1.609)+' mi':Math.round(km)+' km';
   d.innerHTML=`<button class="tgb" aria-pressed="${scOn}"><span class="tg"></span>Tesla Superchargers</button>`+(scOn?`<div class="crkey">${scLoading?'<p>Loading Supercharger sites…</p>':scErr?`<p>${esc(scErr)}</p>`:
     `<label class="scr">Within <select id="scr">${SC_RANGES.map(k=>`<option value="${k}" ${k===scRange?'selected':''}>${lab(k)}</option>`).join('')}</select> of the route</label>
@@ -1285,7 +1334,7 @@ function svcInit(){svcLayer=L.layerGroup();const C4=L.Control.extend({options:{p
 function svcRetry(){Object.keys(C.svc).forEach(k=>{const D=C.svc[k];if(D&&!D.loading&&(D.err||D.fails?.length))delete C.svc[k]})}
 function setSvc(on){svcOn=on;store.set('rt.svc',on);if(on)svcRetry();drawSvc()}
 function svcCounts(){const n={gas:0,food:0,lodging:0,truck:0,rest:0};R.forEach(r=>{const D=r&&r.rk&&C.svc[r.rk];(D?.groups||[]).forEach(g=>g.items.forEach(x=>{if(x.k!=='lodging'||!svcCats.pets||PETRX.test(x.name||''))n[x.k==='plaza'?'rest':x.k]++}))});return n}
-function renderSvcCtl(){if(!svcCtl)return;const d=svcCtl.getContainer(),legs=R.filter(r=>r&&r.rk&&r.coords),st=legs.map(r=>C.svc[r.rk]);
+function renderSvcCtl(){renderLayersBtn();if(!svcCtl)return;const d=svcCtl.getContainer(),legs=R.filter(r=>r&&r.rk&&r.coords),st=legs.map(r=>C.svc[r.rk]);
   const loading=st.some(x=>!x||x.loading),n=svcCounts(),bad=legs.map((r,i)=>({i,D:C.svc[r.rk]})).filter(x=>x.D&&!x.D.loading&&x.D.fails?.length);
   const why=[...new Set(bad.flatMap(x=>x.D.fails))].join('; '),prog=st.filter(Boolean).reduce((a,x)=>a+(x.done||0),0),of=st.filter(Boolean).reduce((a,x)=>a+(x.of||0),0);
   const errMsg=bad.length?`<p class="err">${bad.every(x=>x.D.err)?`Places couldn’t be loaded for ${bad.length===legs.length?'this trip':'leg'+(bad.length>1?'s ':' ')+bad.map(x=>R.indexOf(legs[x.i])+1).join(', ')}`:'Some areas along the route couldn’t be loaded'}: RoadSight’s place data ${esc(why)}. Check your connection. <button class="add" data-svcretry="1" style="margin:4px 0 0">Try again</button></p>`:'';
@@ -1393,7 +1442,7 @@ function buildFx(){FX=[];if(!map)return;
       FX.push({ll,f,id:FX.length+1})})});
   renderLegend();fxKick()}
 function renderLegend(){let el=$('#fxkey');if(!el){el=document.createElement('div');el.id='fxkey';$('#mapwrap').appendChild(el);
-    el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick()}})}
+    el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick()}else if(e.target.closest('.fxh b'))el.classList.toggle('open')})}
   const has=k=>FX.some(x=>x.f[k]);const items=[['rain','Rain',FX.some(x=>x.f.rain&&!x.f.bolt)],['bolt','Thunderstorms',has('bolt')],['snow','Snow',has('snow')],['sleet','Sleet / freezing rain',has('sleet')],['ice','Icy road',has('ice')],['fog','Fog',has('fog')],['wind','Strong wind',has('wind')],['heat','Extreme heat',has('heat')]].filter(x=>x[2]);
   const inc=R.some(r=>r&&r.rk&&legIncidents(r).some(x=>!ttWork(x))),wk=R.some(r=>r&&r.rk&&legWork(r).length),hist=FX.some(x=>x.f.hist);
   el.hidden=!items.length&&!inc&&!wk;
@@ -1826,8 +1875,8 @@ function routeTable(res){const q=res.q,base=res.base,cur=res.sc.rt,all=[...base.
   if(all.length<2)return `<p class="mute">Only one sensible route was found between these places, so it is the fastest, shortest and safest.</p>`;
   const crime=all.some(x=>x.ev.crimeOn),row=x=>x.rt===cur?res.sc:x,same=all.filter(x=>tag(x).length===3).length===1;
   let h=`<h3 class="pqh">Choose a route</h3><div class="pqtw"><table class="pqtab"><thead><tr><th>Route</th><th>Driving</th><th>Distance</th><th>Bad weather</th><th>After dark</th>${crime?'<th>High-crime counties</th>':''}</tr></thead><tbody>`+
-    all.map(o=>{const x=row(o),on=o.rt===cur,a=o.rt.alt;return `<tr class="${on?'on':'pick'}" data-pq="pick" data-alt="${a}"${on?' aria-current="true"':''}><td><div class="pqrt"><input type="radio" name="pqRoute" value="${a}" ${on?'checked':''} aria-label="${esc(o.rt.label)}"><div><b>${esc(o.rt.label)}</b>${on?' <span class="pqt pqon">Chosen</span>':''}<div class="pqtags">${tag(o).map(t=>`<button type="button" class="pqt pqtb" data-pq="pick" data-alt="${a}">${t}</button>`).join('')}</div></div></div></td><td>${dur(x.T)}</td><td>${U.dist(x.rt.dist)}</td>
-      <td>${x.ev.hazH>0?'about '+dur(x.ev.hazH*3600):'none found'}${x.ev.alerts?` · ${x.ev.alerts} alert${x.ev.alerts>1?'s':''}`:''}</td><td>${x.ev.dark>0?'about '+dur(x.ev.dark*3600):'none'}</td>${crime?`<td>${x.ev.crimeOn?(x.ev.crime>0?'about '+dur(x.ev.crime*3600):'none'):'—'}</td>`:''}</tr>`}).join('')+'</tbody></table></div>';
+    all.map(o=>{const x=row(o),on=o.rt===cur,a=o.rt.alt;return `<tr class="${on?'on':'pick'}" data-pq="pick" data-alt="${a}"${on?' aria-current="true"':''}><td><div class="pqrt"><input type="radio" name="pqRoute" value="${a}" ${on?'checked':''} aria-label="${esc(o.rt.label)}"><div><b>${esc(o.rt.label)}</b>${on?' <span class="pqt pqon">Chosen</span>':''}<div class="pqtags">${tag(o).map(t=>`<button type="button" class="pqt pqtb" data-pq="pick" data-alt="${a}">${t}</button>`).join('')}</div></div></div></td><td data-l="Driving">${dur(x.T)}</td><td data-l="Distance">${U.dist(x.rt.dist)}</td>
+      <td data-l="Bad weather">${x.ev.hazH>0?'about '+dur(x.ev.hazH*3600):'none found'}${x.ev.alerts?` · ${x.ev.alerts} alert${x.ev.alerts>1?'s':''}`:''}</td><td data-l="After dark">${x.ev.dark>0?'about '+dur(x.ev.dark*3600):'none'}</td>${crime?`<td data-l="High-crime counties">${x.ev.crimeOn?(x.ev.crime>0?'about '+dur(x.ev.crime*3600):'none'):'—'}</td>`:''}</tr>`}).join('')+'</tbody></table></div>';
   h+=`<p class="mute">${same?`The same route is the fastest, shortest and safest of the ${all.length} checked. `:''}Pick any route to see the plan for it. Safest means the least time in bad weather, severe alerts, darkness${crime?' and high-crime counties':''}, allowing for driving time.${res.sc.ev.hist>.5?' Weather here is from past years.':' Weather is from the forecast for when you’d drive each route.'}</p>`;
   return h}
 async function pickRoute(alt){const res=PL.res,base=res?.base;if(!base||res.sc.rt.alt===alt||PL.busy)return;const sc=base.ok.find(x=>x.rt.alt===alt);if(!sc)return;
