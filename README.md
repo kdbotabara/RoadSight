@@ -9,7 +9,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Route planner:** answer a few questions (origin, destination, leave and arrive-by dates, least and most driving per day, number of stops, electric vehicle and range). Optionally avoid significant weather, driving in darkness or high-crime areas. The planner:
   - fills in anything left blank and explains anything that makes the trip impossible
   - compares the routes it finds and labels the fastest, shortest and safest; pick any route from the list (or tap a label) to see the plan for it
-  - splits the drive into days and places overnight, charging (Tesla Supercharger) and break stops. Breaks and overnight stops are always in a real town, city or highway service area (from OpenStreetMap), never at a random point on the road; if a long stretch has no town, the plan says so
+  - splits the drive into days and places overnight, charging (Tesla Supercharger) and break stops. Breaks go to exits with food or gas (preferring truck stops, service plazas and exits with both), or rest areas; overnight stops go to exits with hotels, preferring those with several. Each stop lists what's there. Stops are never at a random point on the road; if a long stretch has nowhere suitable, the plan says so
   - for an electric vehicle, plans each charging hop to arrive with about 20% range left, and prefers chargers where another one further on is still reachable on the same charge, in case the first is out of service. Each charging stop lists its backup, and the plan warns about any charger without one
   - sets departure times, moving them when the forecast shows bad weather, and lists the legs that need attention
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
@@ -53,8 +53,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Past years' weather (trips more than 7 days out) | [NOAA NCEI Global Historical Climatology Network – Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) station records, 2016–2025, precomputed into `climate.bin.gz` (about 0.7 MB) by `tools/build_climate.sh` |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Work zones | State feeds listed in the [USDOT WZDx feed registry](https://data.transportation.gov/d/69qe-yiui) that need no key |
-| Stops & services overlay | [Overture Maps Foundation](https://overturemaps.org/) places (CDLA-Permissive-2.0), near major US roads, prebuilt into `stops/` by `tools/build_stops.py` |
-| Towns and service areas for planned stops | [OpenStreetMap](https://www.openstreetmap.org/) via the [Overpass API](https://overpass-api.de/) |
+| Stops & services overlay and planned stops | [Overture Maps Foundation](https://overturemaps.org/) places (CDLA-Permissive-2.0), near major US roads, prebuilt into `stops/` by `tools/build_stops.py` |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
 | Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
 | Crime overlay | [County Health Rankings](https://www.countyhealthrankings.org/) 2022 release: FBI Uniform Crime Reporting violent crime per 100,000 residents (2014 and 2016 average), embedded in the page |
@@ -76,7 +75,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 
 ## Attribution
 
-Places in the stops & services overlay: © Overture Maps Foundation (CDLA-Permissive-2.0).
+Places in the stops & services overlay and planned stops: © Overture Maps Foundation (CDLA-Permissive-2.0).
 
 Weather forecasts and alerts: NOAA National Weather Service. Outlooks: NOAA Climate Prediction Center. Past weather: NOAA National Centers for Environmental Information, Global Historical Climatology Network – Daily (doi:10.7289/V5D21VHZ), via the NOAA Open Data Dissemination program on AWS. NOAA data is public domain; NOAA does not endorse RoadSight.
 
@@ -87,7 +86,6 @@ These services have terms that may not allow, or may limit, use in an app with a
 - **Place search: Photon (komoot) and Nominatim (OpenStreetMap Foundation)** are free public servers with fair-use policies (Nominatim allows at most 1 request per second and no heavy use). A commercial app should use a paid or self-hosted geocoder.
 - **Routing: the OSRM public demo server** is meant for demos and light use, not production apps.
 - **Map tiles: Esri World Street Map** needs an ArcGIS account for commercial use. OpenTopoMap and CARTO also have usage terms for commercial traffic.
-- **Overpass API (OpenStreetMap)** is a shared public server with fair-use limits. Only the route planner still uses it, to find towns for stops; it falls back to Supercharger sites when it's unavailable.
 - **TomTom** (optional, the user's own key) has its own free-tier terms.
 
 This project is not affiliated with Tesla, the FBI, NOAA, the National Weather Service or any data provider.
