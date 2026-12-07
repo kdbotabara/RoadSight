@@ -58,7 +58,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .crctl button[aria-pressed=true] .tg{background:#c81414}.crctl button[aria-pressed=true] .tg::after{left:14px}
 .crkey{padding:0 12px 10px;display:grid;gap:3px}.crctl details{background:none;padding:0;margin:0}.crctl summary{font-weight:600;font-size:13px}.crkey p{margin:0}.crkey small{color:var(--mute);font-size:12px;line-height:1.35;margin-top:4px}
 .crr{display:flex;align-items:center;gap:8px}.crr i{width:22px;height:12px;border-radius:2px;border:1px solid #0002}.crr i.nd{background:repeating-linear-gradient(45deg,transparent 0 3px,#0002 3px 4px)}
-.scctl .tgb[aria-pressed=true] .tg{background:#e31937!important}.svcctl .tgb[aria-pressed=true] .tg{background:#1f8a4c!important}.svf{display:flex;align-items:center;gap:6px;cursor:pointer}.svf svg{flex:none}.svf .mute{margin-left:auto;font-size:12px}.svm{display:flex;gap:0;padding:2px;background:#fff;border:1px solid #0003;border-radius:13px;box-shadow:0 1px 4px #0004;width:max-content}.svm svg{margin-left:-2px}.svm svg:first-child{margin-left:0}.svm.tr{border:2px solid #5b3c88}.svp p{margin:4px 0;display:flex;gap:6px;align-items:flex-start}.svp p svg{flex:none;margin-top:1px}.scr{display:flex;gap:6px;align-items:center}.scr select{font-size:14px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.scctl .tgb[aria-pressed=true] .tg{background:#e31937!important}.svcctl .tgb[aria-pressed=true] .tg{background:#1f8a4c!important}.svf{display:flex;align-items:center;gap:6px;cursor:pointer}.svf svg{flex:none}.svf .mute{margin-left:auto;font-size:12px}.svm{display:flex;gap:0;padding:2px;background:#fff;border:1px solid #0003;border-radius:13px;box-shadow:0 1px 4px #0004;width:max-content}.svm svg{margin-left:-2px}.svm svg:first-child{margin-left:0}.svm.tr{border:2px solid #5b3c88}.svm.node{border:2px solid #2a2d31;padding:3px;box-shadow:0 2px 6px #0005}.svp p{margin:4px 0;display:flex;gap:6px;align-items:flex-start}.svp p svg{flex:none;margin-top:1px}.scr{display:flex;gap:6px;align-items:center}.scr select{font-size:14px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .crr i.scd{width:12px;height:12px;border-radius:50%;background:#e31937;border:2px solid #fff;box-shadow:0 0 0 1px #0003}.crr i.scd.gy{background:#7a7f87}
 .scm{width:22px;height:28px;filter:drop-shadow(0 1px 2px #0007)}.scm svg{width:100%;height:100%;display:block}
 .scp p{margin:4px 0}.scp{font:13px/1.4 Overpass,system-ui,sans-serif;min-width:200px}
@@ -1225,7 +1225,7 @@ async function setSC(on){scOn=on;store.set('rt.sc',on);scErr='';
 /* ---------- stops & services overlay: gas, food, lodging, truck stops, rest areas and service plazas near the route ----------
    From the stops/ data files (Overture Maps), loaded per leg when the overlay is on. Businesses are grouped by exit
    (within ~2 km along the route) so one marker shows what an exit offers. */
-let svcOn=store.get('rt.svc',false),svcCats=store.get('rt.svcc',{gas:1,food:1,lodging:1,truck:1,rest:1}),svcCtl=null,svcLayer=null;C.svc={};
+let svcNodes=0,svcOn=store.get('rt.svc',false),svcCats=store.get('rt.svcc',{gas:1,food:1,lodging:1,truck:1,rest:1}),svcCtl=null,svcLayer=null;C.svc={};
 const SVC_IC={gas:['#1f8a4c','<path d="M7 18V6.5A1.5 1.5 0 0 1 8.5 5h5A1.5 1.5 0 0 1 15 6.5V18M6 18h10M8.8 7.5h4.4v3.2H8.8zM15 9.5h1.3a1 1 0 0 1 1 1v4.3a1 1 0 0 0 2 0V9l-2-2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>','Gas'],
  food:['#d9480f','<path d="M8 5v5.2a1.6 1.6 0 0 0 3.2 0V5M9.6 5v14M15.5 19V5c-1.8 0-2.6 2.6-2.6 5.2 0 1.6.9 2.4 2.6 2.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>','Food'],
  lodging:['#2557a7','<path d="M5 17V7M5 14h14v3M5 12h14a0 0 0 0 0 0 0v2M8.2 11a1.6 1.6 0 1 0 0-.1M11 12V9.5h5.5A2.5 2.5 0 0 1 19 12" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>','Lodging'],
@@ -1279,10 +1279,29 @@ function renderSvcCtl(){if(!svcCtl)return;const d=svcCtl.getContainer(),legs=R.f
   const errMsg=bad.length?`<p class="err">${bad.every(x=>x.D.err)?`Places couldn’t be loaded for ${bad.length===legs.length?'this trip':'leg'+(bad.length>1?'s ':' ')+bad.map(x=>R.indexOf(legs[x.i])+1).join(', ')}`:'Some areas along the route couldn’t be loaded'}: RoadSight’s place data ${esc(why)}. Check your connection. <button class="add" data-svcretry="1" style="margin:4px 0 0">Try again</button></p>`:'';
   d.innerHTML=`<button class="tgb" aria-pressed="${svcOn}"><span class="tg"></span>Stops &amp; services</button>`+(svcOn?`<div class="crkey">${loading?`<p><span class="spin" aria-hidden="true"></span>Finding places to stop…${of>1?` (${prog} of ${of} areas)`:''}</p>`:''}${errMsg}
     ${SVC_FILTERS.map(([k,t])=>`<label class="svf"><input type="checkbox" data-svc="${k}" ${svcCats[k]?'checked':''}>${svcIcon(k==='rest'?'rest':k,18)}${t}<span class="mute">${n[k]||''}</span></label>`).join('')}
-    <small>${map&&map.getZoom()<12?'Where markers would overlap, the busiest exits, truck stops and rest areas are shown first. Zoom in to see more. ':''}Places near major roads from Overture Maps${STIX?.built?' (updated '+esc(STIX.built)+')':''}, within about a mile of the route. Hours and amenities can be out of date.</small></div>`:'')}
+    <small>${map&&map.getZoom()<SVC_DETAIL_Z?(S.stops.length>2?`Zoomed out: showing what’s near your ${S.stops.length>3?'stops':'stop'} between legs${svcNodes?'':' (nothing listed nearby yet)'}. Zoom in to see every exit along the way. `:'Zoomed out. Zoom in to see every exit along the way; with stops between legs, this view shows what’s near each one. '):map&&map.getZoom()<12?'Where markers would overlap, the busiest exits, truck stops and rest areas are shown first. Zoom in to see more. ':''}Places near major roads from Overture Maps${STIX?.built?' (updated '+esc(STIX.built)+')':''}, within about a mile of the route. Hours and amenities can be out of date.</small></div>`:'')}
+/* zoomed out (whole-trip view), only the stops between legs get a summary of what's nearby; zoom in for every exit */
+const SVC_DETAIL_Z=9,SVC_NODE_KM=3.5;
+function drawSvcNodes(){const n=S.stops.length;let shown=0;
+  for(let j=1;j<n-1;j++){const st=S.stops[j];if(st.lat==null)continue;const its=[],seen=new Set();
+    [R[j-1],R[j]].forEach(r=>{const D=r&&r.rk&&C.svc[r.rk];(D?.groups||[]).forEach(g=>g.items.forEach(x=>{const id=x.lat.toFixed(5)+','+x.lon.toFixed(5)+x.k;
+      if(seen.has(id)||!svcCats[x.k==='plaza'?'rest':x.k]||hav(st.lat,st.lon,x.lat,x.lon)>SVC_NODE_KM)return;seen.add(id);its.push(x)}))});
+    if(!its.length)continue;shown++;
+    const kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>Object.keys(SVC_IC).indexOf(a)-Object.keys(SVC_IC).indexOf(b));
+    const by=k=>{const L=its.filter(x=>x.k===k).sort((a,b)=>hav(st.lat,st.lon,a.lat,a.lon)-hav(st.lat,st.lon,b.lat,b.lon)),names=[...new Set(L.map(x=>x.name).filter(Boolean))];return{n:L.length,names}};
+    const sum=kinds.map(k=>{const b=by(k);return`${SVC_IC[k][2]} (${b.n})`}).join(' · ');
+    const pop=`<div class="svp"><b>Near stop ${j}: ${esc(short(st.name))}</b><p class="mute">Within about ${U.dist(SVC_NODE_KM*1000)} of this stop</p>`+
+      kinds.map(k=>{const b=by(k);return`<p>${svcIcon(k,16)}<span><b>${SVC_IC[k][2]} (${b.n})</b>${b.names.length?': '+esc(b.names.slice(0,6).join(', '))+(b.names.length>6?` and ${b.names.length-6} more`:''):''}</span></p>`}).join('')+
+      `<p class="mute">Zoom in to see every exit along the way.</p></div>`;
+    const w=kinds.length*16+8;
+    L.marker([st.lat,st.lon],{icon:L.divIcon({className:'',html:`<div class="svm node${kinds.includes('truck')?' tr':''}">${kinds.map(k=>svcIcon(k,18)).join('')}</div>`,iconSize:[w,24],iconAnchor:[-16,30]}),zIndexOffset:-150})
+      .bindTooltip(`Near stop ${j}: ${sum}`).bindPopup(pop).addTo(svcLayer)}
+  return shown}
 function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){map.removeLayer(svcLayer);renderSvcCtl();return}
-  const zoomOut=map.getZoom()<9,seen=new Set(),cand=[];
-  R.forEach((r,i)=>{if(!r||!r.rk||!r.coords)return;const D=C.svc[r.rk];if(!D){fetchSvc(r);return}const tz=S.stops[i].tz;
+  const overview=map.getZoom()<SVC_DETAIL_Z,zoomOut=false,seen=new Set(),cand=[];
+  R.forEach(r=>{if(r&&r.rk&&r.coords&&!C.svc[r.rk])fetchSvc(r)});
+  if(overview){svcNodes=drawSvcNodes();svcLayer.addTo(map);renderSvcCtl();return}
+  R.forEach((r,i)=>{if(!r||!r.rk||!r.coords)return;const D=C.svc[r.rk];if(!D)return;const tz=S.stops[i].tz;
     D.groups.forEach(g=>{const its=g.items.filter(x=>svcCats[x.k==='plaza'?'rest':x.k]);if(!its.length)return;
       const kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>Object.keys(SVC_IC).indexOf(a)-Object.keys(SVC_IC).indexOf(b));
       const big=kinds.includes('truck')||g.solo||kinds.filter(k=>k!=='truck').length>=2;if(zoomOut&&!big)return;
