@@ -514,7 +514,7 @@ const olShort=o=>[/Above|Below/.test(o.t.cat)?(o.t.cat==='Above'?'warmer':'colde
    10 years: share of days with snow, heavy snow, rain or snow, likely icing, freezing temperatures,
    thunder and strong wind (the last two only where the station records them), median high and low,
    and which past days had snow. Each route point uses the nearest station within 75 km. */
-const CLIM_KM=75,WIND_KM=100;let CLIM=null,CLIMP=null;C.clim={};
+const CLIM_KM=75,CLIM_FAR_KM=160,WIND_KM=100;let CLIM=null,CLIMP=null;C.clim={};
 async function loadClimate(){if(CLIM)return CLIM;if(CLIMP)return CLIMP;
   return CLIMP=(async()=>{try{const r=await fetch('climate.bin.gz');if(!r.ok)throw new Error('HTTP '+r.status);let b=new Uint8Array(await r.arrayBuffer());
       if(b[0]===0x1f&&b[1]===0x8b)b=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -529,12 +529,14 @@ function nearStations(lat,lon,km,f){const out=[],la=Math.floor(lat),lo=Math.floo
   return out.sort((a,b)=>a.d-b.d)}
 const CUMD=[0,31,59,90,120,151,181,212,243,273,304,334];
 const climBlock=p=>{const ds=locDate(p),m=+ds.slice(5,7),d=+ds.slice(8,10);return Math.min(CLIM.NB-1,Math.floor((CUMD[m-1]+Math.min(d,m===2?28:31)-1)/7))};
+/* missing weather that retrying can't fix (outside the US, or no station anywhere near) */
+const missFixed=r=>{const ps=r.samples.filter(p=>p.miss);return ps.length>0&&ps.every(p=>p.nous||p.nost)};
 /* why some points on a leg have no weather */
 const missWhy=r=>{const ps=r.samples.filter(p=>p.miss);if(ps.length&&ps.every(p=>p.nous||p.nost))return ps.some(p=>p.nous)?'the National Weather Service only forecasts for the US, and part of this leg is outside it':'there’s no NOAA weather station close to part of this leg';
   return WXERR||CLIMERR||'the weather service did not answer'};
 const locDate=p=>new Date(p.eta+Math.round(p.lon/15)*36e5).toISOString().slice(0,10);  // local calendar date at a point
 /* typical conditions at the moment you pass a point */
-function climAt(p){if(!CLIM)return null;const ns=nearStations(p.lat,p.lon,CLIM_KM);if(!ns.length)return null;
+function climAt(p){if(!CLIM)return null;let ns=nearStations(p.lat,p.lon,CLIM_KM);if(!ns.length)ns=nearStations(p.lat,p.lon,CLIM_FAR_KM);if(!ns.length)return null;
   const s=ns[0].s,B=CLIM.b,bk=climBlock(p),r=s.o+bk*9,v=i=>B[r+i]===255?null:B[r+i]/250,i8=i=>B[r+i]<<24>>24;
   const ws=s.wind?s:nearStations(p.lat,p.lon,WIND_KM,x=>x.wind)[0]?.s,wv=ws?B[ws.o+bk*9+6]:255;
   const hi=i8(7),lo=i8(8),lh=((p.eta/36e5+p.lon/15)%24+24)%24,fr=lh>=6&&lh<15?(lh-6)/9:1-((lh+24-15)%24)/15;
@@ -583,7 +585,12 @@ async function findAlts(){const seq=++altSeq;
     if(seq!==altSeq)return;compute();renderLeg(i);drawMap()}}
 async function searchAlts(i,r,base){const a=S.stops[i],b=S.stops[i+1],main=C.route[r.rk],L0=S.legs[i],out={routes:[],time:null,base,names:hazNames(r.samples)};
   // 1) same road, different time
-  let bestT=null;for(const h of [-3,-2,-1,1,2,3,4,5,6,8,10,12]){if(h<0&&(L0.mode==='continue'||r.start+h*3.6e6<Date.now()))continue;
+  // a later start also delays every leg that continues on arrival after this one, so count the extra driving after dark across that chain
+  const chain=[r];for(let j=i+1;j<R.length&&S.legs[j]?.mode==='continue'&&R[j]?.samples;j++)chain.push(R[j]);
+  const darkMin=h=>chain.reduce((a,rr)=>a+rr.samples.reduce((b,p,k)=>{const dt=k<rr.samples.length-1?(rr.samples[k+1].eta-p.eta)/6e4:0;return b+(isDark(p.lat,p.lon,p.eta+h*3.6e6)?dt:0)},0),0);
+  const dark0=darkMin(0),noDark=!!S.plan?.q?.avoidDark,maxWait=L0.mode==='continue'?2:12;
+  let bestT=null;for(const h of [-3,-2,-1,1,2,3,4,5,6,8,10,12]){if(h<0&&(L0.mode==='continue'||r.start+h*3.6e6<Date.now()))continue;if(h>maxWait)continue;
+    if(darkMin(h)-dark0>(noDark?10:45))continue;
     if(h<0&&r.gap!=null&&r.gap+h*3.6e6<0)continue;const e=evalRoute(main,r.start+h*3.6e6);if(!e.ok)continue;
     if(e.score<=base*.4&&(!bestT||e.score<bestT.score-.3||(e.score<=bestT.score+.3&&Math.abs(h)<Math.abs(bestT.h))))bestT={h,score:e.score,left:hazNames(e.sm)}}
   out.time=bestT;
@@ -656,14 +663,14 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
   else{cls='ok';head='Good to go';why='No serious weather hazards are forecast for this leg.'}
   const allHist=r.samples.every(p=>p.w?.clim);
   if(allHist&&!(sev>=3)&&wks<2){const nm2=[...new Set(worst.map(g=>g.t.replace(/ (likely|possible|common)$/,'').toLowerCase()))],c=r.samples.find(p=>p.w?.clim).w,mon=fmt(r.start,tzA,{month:'long'});
-    if(nm2.length){cls='warn';head=`In past years, ${nm2.slice(0,2).join(' and ')} ${nm2.length>1?'were':'was'} common here in ${mon}`}else{cls='ok';head=`In past years, conditions here in ${mon} were usually fine`}
+    if(nm2.length){cls='warn';head=`In past years, ${nm2.slice(0,2).join(' and ')} ${nm2.length>1||/s$/.test(nm2[0])?'were':'was'} common here in ${mon}`}else{cls='ok';head=`In past years, conditions here in ${mon} were usually fine`}
     const lp=r.legP;if(lp&&lp.snow>=.35&&!nm2.includes('snow')){cls='warn';head=`In past years, snow often fell somewhere along this leg in ${mon}`}
-    {const o=legOutlook(r);if(o&&!o.none)why=`NOAA outlook: ${olText(o).replace(/^./,c=>c.toLowerCase())}. `}
+    why='';{const o=legOutlook(r);if(o&&!o.none)why=`NOAA outlook: ${olText(o).replace(/^./,c=>c.toLowerCase())}. `}
     why+=`Typically ${U.temp(Math.min(...r.samples.map(p=>p.w.tLo)))} to ${U.temp(Math.max(...r.samples.map(p=>p.w.tHi)))} along the way.${lp&&lp.snow>=.05?` On ${pc(lp.snow)} of past days around these dates, snow fell somewhere along this leg.`:''} Plan for these conditions, then run RoadSight again within 7 days of leaving for a detailed forecast.`}
-  if(r.miss&&sev<2&&wks<2&&!(allHist&&cls==='warn')){cls='na';head=r.miss===r.samples.length?'Weather couldn’t be loaded for this leg':'Weather couldn’t be loaded for part of this leg';why=`${missWhy(r).replace(/^./,c=>c.toUpperCase()).replace(/^./,c=>c.toUpperCase())}. Don’t read this leg as clear; try again later.`}
+  if(r.miss&&sev<2&&wks<2&&!(allHist&&cls==='warn')){cls='na';head=r.miss===r.samples.length?'Weather couldn’t be loaded for this leg':'Weather couldn’t be loaded for part of this leg';why=`${missWhy(r).replace(/^./,c=>c.toUpperCase()).replace(/^./,c=>c.toUpperCase())}. Don’t read this leg as clear${missFixed(r)?'':'; try again later'}.`}
   if(worst.length&&!why)why=Object.entries(worst.slice(0,3).reduce((m,g)=>{const w=where(g);(m[w]=m[w]||[]).push(g.t.toLowerCase());return m},{})).map(([w,ts])=>`${ts.join(' and ')} ${w}`).join('; ').replace(/^./,c=>c.toUpperCase())+'.'+
     (best?` ${best.kind==='time'?'Changing when you drive':'A different road'} avoids most of it.`:(A&&!A.none&&!A.busy&&!v?' No nearby road or departure time within 12 hours clearly avoids it.':''));
-  else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':(x.wk||[]).some(z=>wzSev(z)>=2)?'Construction closes part of your route (see Construction and closures below).':'An official weather alert covers part of your route (see below).';
+  else if(!worst.length&&sev>=2)why=x.rel.some(q=>incSev(q)>=3)?'A serious incident is reported on your roads (see below).':(x.wk||[]).some(z=>wzSev(z)>=2)?'Construction closes part of your route (see Construction and closures below).':x.al.length?'An official weather alert covers part of your route (see below).':fireRisk(r,8).length?`A wildfire is burning ${U.dist(fireRisk(r,8)[0].off*1000)} from the route (see Wildfires near the route below).`:'Something along your route needs care (see below).';
   r.adv={cls,head};
   let h=`<div class="adv ${cls}"><div class="vh">${cls==='na'&&legLoading(r)?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}<b>${esc(head)}</b></div>${why?`<p>${esc(why)}</p>`:''}${r.hist?'<p class="histnote">Based on the NOAA outlook and past years’ weather, not a forecast. For information only; actual conditions on your trip may be different.</p>':''}`;
   const opts=altHTML(i,r,best&&best.kind==='time');if(opts)h+=`<h4>Your options</h4>${opts}`;
@@ -972,7 +979,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
     return `<div class="cell s${s}" title="${esc(p.haz.map(x=>x.t).join(', '))}"><div class="t">${fT(p.eta,tz)}</div><div class="p" title="${esc(lbl)}">${esc(lbl)}</div>
      <div class="tmp">${U.temp(w.temp)}</div><div>${esc(WMO[w.code]||'—')}</div><div class="mute">${w.pop??0}% precip · ${U.wind(w.ws)}</div></div>`}).join('')+'</div>';
   if(r.hist){const c=r.samples.find(p=>p.w?.clim).w,all=r.samples.every(p=>p.w?.clim),o=legOutlook(r),lp=r.legP;const dd=(a,b)=>fD(a+432e5,'UTC')+(b&&fD(b+432e5,'UTC')!==fD(a+432e5,'UTC')?' – '+fD(b+432e5,'UTC'):'');
-    const thin=[lp&&lp.far>.3?'Some of this leg is more than 40 km (25 mi) from the nearest station, so local conditions may differ.':'',lp&&lp.noWind>.5?'Wind is recorded only at larger airport stations, and none are close to much of this leg, so strong winds may be missed.':'','Ice is estimated from temperature and precipitation; stations don’t record freezing rain directly.'].filter(Boolean).join(' ');
+    const farMax=Math.max(0,...r.samples.filter(p=>p.w?.clim).map(p=>p.w.dkm)),thin=[farMax>CLIM_KM?`Part of this leg is ${U.dist(farMax*1000)} from the nearest NOAA station, so local conditions may differ.`:lp&&lp.far>.3?'Some of this leg is more than 40 km (25 mi) from the nearest station, so local conditions may differ.':'',lp&&lp.noWind>.5?'Wind is recorded only at larger airport stations, and none are close to much of this leg, so strong winds may be missed.':'','Ice is estimated from temperature and precipitation; stations don’t record freezing rain directly.'].filter(Boolean).join(' ');
     h+=`<div class="hist" role="note"><b>Outlook, not a forecast</b><p>${all?'This leg is':'Part of this leg is'} more than 7 days away, beyond the National Weather Service forecast. `+
       (o&&!o.none?`NOAA Climate Prediction Center ${esc(o.pers.join(' and '))} outlook for ${dd(o.s,o.e)}: <b>${esc(olText(o))}</b>${o.part?' (for the part of the leg it covers)':''}. Outlooks give the odds of the whole period being warmer, colder, wetter or drier than normal, not day-by-day weather.`
         :OLERR?'The NOAA outlook couldn’t be loaded right now.':'NOAA outlooks reach only about 14 days ahead, so there’s no outlook for these dates yet.')+
@@ -987,7 +994,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   const incLi=x=>{const s=incSev(x);return `<li class="s${s}"><div><b>${esc(CAT[x.iconCategory]||'Incident')}</b> — ${esc(x.events?.map(e=>e.description).join('; ')||'')}
      <small>Reported · ${esc([x.from,x.to].filter(Boolean).join(' to '))}${x.delay?' · delay '+dur(x.delay):''}${x.endTime?' · until '+esc(fDT(Date.parse(x.endTime),tzA)):''}</small></div></li>`};
   h+='<h3>Road conditions on your route</h3>';
-  if(r.miss)h+=`<p class="err">Weather didn’t load for ${r.miss===r.samples.length?'this leg':r.miss+' of '+r.samples.length+' points on this leg'}: ${esc(missWhy(r))}. Roads marked “No data” are unknown, not clear. <button class="add" data-retry="1" style="margin:0">Try again</button></p>`;
+  if(r.miss)h+=`<p class="err">Weather ${missFixed(r)?'isn’t available':'didn’t load'} for ${r.miss===r.samples.length?'this leg':r.miss+' of '+r.samples.length+' points on this leg'}: ${esc(missWhy(r))}. Roads marked “No data” are unknown, not clear. ${missFixed(r)?'':'<button class="add" data-retry="1" style="margin:0">Try again</button>'}</p>`;
   if(!r.roads){h+='<ul class="hz">'+(grp(r.samples).map(hzLi).join('')||(r.miss?'':'<li class="s0"><div>No weather-related road hazards in the forecast for this leg.</div></li>'))+'</ul>'}
   else{const byRoad={};rel.forEach(x=>{const g=r.roads.find(g=>g.coords.some(c=>x._c&&segNear(c,x._c[0],x._c[1],.3)))||r.roads.find(g=>(x.roadNumbers||[]).some(n=>n.replace(/\s+/,'-')===g.label));(byRoad[g?g.label:'']=byRoad[g?g.label:'']||[]).push(x)});
     const rows=r.roads.map(g=>({g,hz:grp(r.samples.filter(p=>p.road===g.label)),inc:byRoad[g.label]||[]}));
@@ -1515,8 +1522,14 @@ async function loadSC(){if(SC)return SC;const j=await getJSON('https://superchar
 /* time zones along a route, from NWS point lookups (shared with the forecast) */
 async function tzAlong(rts){const pts=[];rts.forEach(rt=>{const n=rt.coords.length;for(let j=0;j<=12;j++){const k=Math.round(j*(n-1)/12);pts.push({rt,k,lat:rt.coords[k][1],lon:rt.coords[k][0]})}});
   await pool(pts,4,async p=>{const g=await nwsPoint(p.lat,p.lon);p.tz=g?g.tz:null});
-  rts.forEach(rt=>rt._tz=pts.filter(p=>p.rt===rt&&p.tz))}
-const tzAtK=(rt,k,fb)=>{const L=rt._tz||[];return L.length?L.reduce((b,p)=>Math.abs(p.k-k)<Math.abs(b.k-k)?p:b).tz:fb||null};
+  // between two samples in different zones, narrow down where the change happens (to within ~3 km)
+  await pool(rts,2,async rt=>{const L=pts.filter(p=>p.rt===rt&&p.tz).sort((a,b)=>a.k-b.k),{cd}=cumOf(rt),add=[];
+    for(let j=1;j<L.length;j++){if(L[j].tz===L[j-1].tz)continue;let lo=L[j-1],hi=L[j];
+      for(let n=0;n<12&&cd[hi.k]-cd[lo.k]>3&&hi.k-lo.k>1;n++){const k=(lo.k+hi.k)>>1,q={rt,k,lat:rt.coords[k][1],lon:rt.coords[k][0]},g=await nwsPoint(q.lat,q.lon);q.tz=g?g.tz:null;
+        if(!q.tz)break;add.push(q);if(q.tz===lo.tz)lo=q;else hi=q}}
+    rt._tz=[...L,...add].sort((a,b)=>a.k-b.k)})}
+/* zone at point k: the last sample at or before k (samples are dense around each zone change) */
+const tzAtK=(rt,k,fb)=>{const L=rt._tz||[];if(!L.length)return fb||null;let t=L[0].tz;for(const p of L){if(p.k>k)break;t=p.tz}return t};
 const coordAt=(rt,pos)=>{const k=idxAt(cumOf(rt).ct,pos);return{k,lat:rt.coords[k][1],lon:rt.coords[k][0]}};
 function routeLabel(rt){const m={};(rt.steps||[]).forEach(x=>{const l=roadLabel(x);if(l!=='Local roads'&&x.ref)m[l]=(m[l]||0)+x.dist});
   const top=Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]);return top.length?'via '+top.join(' and '):'main roads'}
@@ -1577,16 +1590,21 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
   const days=[],stops=[];pos=0;const rsc=q.ev?scAlong(rt):[],places=stopPlaces(rt,q);
   for(let i=0;i<N;i++){const st=startOf(pos,i),cap=capOf(pos,i,st);let end=i===N-1?T:pos+Math.min(cap,(T-pos)/(N-i));
     if(i<N-1){// end the day in a town (or at a Supercharger for an EV), never at a random point; later days must still fit the daily limit
+      // strict window keeps later days within the daily limit; when the trip is tight that window can be empty,
+      // so a second pass lets a day run up to 10% over (never past daylight with avoid-darkness) to reach a real town
       const floor=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*.97),hi=Math.min(end+15*60,pos+cap,T-1800);
-      const near=(lo,score,f)=>{const c=places.filter(x=>x.pos>=lo&&x.pos<=hi&&f(x));return c.length?c.reduce((b,x)=>score(x)<score(b)?x:b):null};
+      const floorR=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*1.1),hiR=Math.min(end+45*60,pos+(q.avoidDark?cap:cap*1.1),T-1800);
+      const near=(lo,score,f,top=hi)=>{const c=places.filter(x=>x.pos>=lo&&x.pos<=top&&f(x));return c.length?c.reduce((b,x)=>score(x)<score(b)?x:b):null};
       const sc0=x=>Math.abs(x.pos-end)/3600+(q.ev?(x.sc?0:.6):0)-Math.min(x.lodge||0,6)*.04-(q.pets?Math.min(x.pet||0,3)*.08:0),inn=x=>x.lodge>0,pet=x=>x.pet>0,any=()=>true;
-      const tryAll=f=>near(Math.max(floor,end-90*60),sc0,f)||near(Math.max(floor,end-3*3600),sc0,f)||near(Math.max(floor,pos+cap*.4),sc0,f);
-      let pick=(q.pets?tryAll(pet):null)||tryAll(inn)||near(Math.max(floor,end-90*60),sc0,any);
+      const tryAll=f=>near(Math.max(floor,end-90*60),sc0,f)||near(Math.max(floor,end-3*3600),sc0,f)||near(Math.max(floor,pos+cap*.4),sc0,f),
+        tryLoose=f=>near(Math.max(floorR,end-3*3600),sc0,f,hiR)||near(Math.max(floorR,pos+cap*.4),sc0,f,hiR);
+      let pick=(q.pets?tryAll(pet):null)||tryAll(inn)||(q.pets?tryLoose(pet):null)||tryLoose(inn)||near(Math.max(floor,end-90*60),sc0,any)||near(Math.max(floorR,end-3*3600),sc0,any,hiR);
       if(pick&&q.pets&&!pick.pet&&pick.lodge)notes.push(`No pet-friendly chain hotel is close enough to the end of day ${i+1}, so the overnight stop has other hotels; call ahead to ask about pets.`);
       if(pick){end=pick.pos;stops.push({pos:end,type:'overnight',sc:pick.sc||null,town:pick.town||null,lodge:pick.lodge||0,pet:pick.pet||0,lat:pick.lat,lon:pick.lon,day:i});if(!pick.lodge)notes.push(`No hotels are listed near the end of day ${i+1}; book lodging ahead.`);else if(q.ev&&!pick.sc)notes.push(`No Supercharger near the end of day ${i+1}; plan to charge overnight where you stay.`)}
       else{if(q.avoidCrime)end=calmPos(rt,end,Math.max(floor,end-45*60),hi);const c=coordAt(rt,end);stops.push({pos:end,type:'overnight',lat:c.lat,lon:c.lon,day:i,remote:true});
         notes.push(`Day ${i+1} ends on a remote stretch with no town nearby${places.length?'':' (stop data could not be loaded)'}. Book lodging ahead${q.ev?' that has EV charging':''}.`)}}
     days.push({i,p0:pos,p1:end,date:st.ds});pos=end}
+  {const over=days.filter(d=>d.p1-d.p0>q.maxH*3600+300);if(over.length)notes.push(`${over.length===1?'Day '+(over[0].i+1)+' runs':'Days '+over.map(d=>d.i+1).join(', ')+' run'} a little over your ${q.maxH} h daily limit (up to ${dur(Math.max(...over.map(d=>d.p1-d.p0)))}) so ${over.length===1?'it ends':'they end'} at a town with hotels.`)}
   // charging stops for an electric vehicle (each day starts with a full charge)
   // Each day starts at about 90% (charged overnight) and each Supercharger stop charges to about 80%. Plan every hop to arrive with about 20% left,
   // and only pick a charger when another one further on (or the day's end) can still be reached on the same charge, in case that charger is down.
