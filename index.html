@@ -1504,7 +1504,6 @@ function scAlong(rt){if(rt._sc)return rt._sc;const {cd,ct}=cumOf(rt),c=rt.coords
     const km=hav(s.lat,s.lon,c[bk][1],c[bk][0]);if(km<=8)out.push({s,k:bk,pos:ct[bk],km:cd[bk],off:km})});
   return rt._sc=out.sort((a,b)=>a.pos-b.pos)}
 
-/* towns, cities and highway service areas along each route (OpenStreetMap, via Overpass): real places to stop */
 function nearOnRoute(rt,lat,lon){const {cd,ct}=cumOf(rt),c=rt.coords,st=Math.max(1,Math.floor(c.length/3000));let best=1e9,bk=0;
   for(let k=0;k<c.length;k+=st){const d=Math.abs(c[k][1]-lat)+Math.abs(c[k][0]-lon)*Math.cos(lat*Math.PI/180);if(d<best){best=d;bk=k}}
   const a=Math.max(0,bk-st),b=Math.min(c.length-1,bk+st);for(let k=a;k<=b;k++){const d=Math.abs(c[k][1]-lat)+Math.abs(c[k][0]-lon)*Math.cos(lat*Math.PI/180);if(d<best){best=d;bk=k}}
