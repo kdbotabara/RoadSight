@@ -1147,7 +1147,8 @@ function renderTrip(){renderPlanSum();const ok=R.filter(r=>r&&!r.err&&isFinite(r
   $('#tripsum').innerHTML=`<div class="trip"><div><span>Whole trip</span><b>${U.dist(d)}</b></div><div><span>Time driving</span><b>${dur(t)}</b></div><div><span>Arrive at ${esc(short(S.stops.at(-1).name))}</span><b>${fT(last.arr,tzB)}</b><span>${fD(last.arr,tzB)}</span></div></div>`}
 
 /* ---------- map ---------- */
-let map,layer,tl;
+let map,layer,tl,wzLayer;
+function syncWzLayer(){if(!map||!wzLayer)return;if(fxOn)wzLayer.addTo(map);else map.removeLayer(wzLayer)}  // wzLayer: construction cones and work-zone stripes, shown with the map effects
 const TILES=[
  ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}','Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors'],
  ['https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png','© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'],
@@ -1163,13 +1164,13 @@ function useTiles(n){if(tl)map.removeLayer(tl);if(n>=TILES.length)return;let bad
   tl=L.tileLayer(TILES[n][0],{maxZoom:17,attribution:TILES[n][1]}).addTo(map);
   tl.on('tileload',()=>good++);tl.on('tileerror',()=>{if(++bad>=4&&!good)useTiles(n+1)});}
 function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map unavailable (could not load the map library).';return}
-  if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);fxInit();sevInit();crimeInit()}
-  layer.clearLayers();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
+  if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);wzLayer=L.layerGroup();fxInit();sevInit();crimeInit()}
+  layer.clearLayers();wzLayer.clearLayers();syncWzLayer();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
   R.forEach((r,i)=>{const A=r&&ALT[r.altKey];(A?.routes||[]).forEach((o,k)=>{const on=altShow===i+':'+k;
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#1f8a4c',weight:on?6:4,dashArray:'10 7',opacity:on?1:.85}).bindTooltip(`Safer option for leg ${i+1}: ${esc(o.label)}`,{sticky:true}).addTo(layer)})});
   S.legs.forEach((_,i)=>avoided(i).forEach(c=>L.marker([c.lat,c.lon],{icon:L.divIcon({className:'',html:`<div class="inc cone">${CONE_SVG('closed')}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
-    .bindTooltip(`${esc(c.label)} (avoided by your detour on leg ${i+1})${c.desc?': '+esc(c.desc.slice(0,120)):''}`).addTo(layer)));
+    .bindTooltip(`${esc(c.label)} (avoided by your detour on leg ${i+1})${c.desc?': '+esc(c.desc.slice(0,120)):''}`).addTo(wzLayer)));
   R.forEach((r,i)=>{if(!r||!r.coords||!r.samples)return;const D=DET[detKey(r,legClosures(r))];(D?.routes||[]).forEach((o,k)=>{const on=altShow==='d'+i+':'+k;
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#d9480f',weight:on?6:4,dashArray:'10 7',opacity:on?1:.85}).bindTooltip(`Detour around the road closure on leg ${i+1}: ${esc(o.label)} (+${dur(Math.max(0,o.dur-r.dur))})`,{sticky:true}).addTo(layer)})});
@@ -1179,8 +1180,8 @@ function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map u
     legFires(r).forEach(f=>{L.marker([f.lat,f.lon],{icon:L.divIcon({className:'',html:`<div class="inc fire${f.active&&f.off<=8?' pulse':''}">${FIRE_SVG(f.active)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
       .bindTooltip(`${esc(f.name)} Fire: ${f.acres?Math.round(f.acres).toLocaleString()+' acres, ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}`).addTo(layer)});
     legWork(r).slice(0,80).forEach(z=>{const tip=`${WZ_KIND[z.kind]}${z.road?' on '+esc(z.road):''}: ${esc(z.desc.slice(0,140))}${z.on?' (in place when you pass)':''}`;
-      if(z.c.length>1&&!z.tt){const ll=z.c.map(c=>[c[1],c[0]]);L.polyline(ll,{color:'#f47b00',weight:7,opacity:.9,lineCap:'butt'}).addTo(layer);L.polyline(ll,{color:'#fff',weight:7,dashArray:'6 6',lineCap:'butt'}).bindTooltip(tip,{sticky:true}).addTo(layer)}
-      L.marker([z._c[1],z._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc cone${z.kind==='closed'&&z.on?' pulse':''}">${CONE_SVG(z.kind)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).bindTooltip(tip).addTo(layer)});
+      if(z.c.length>1&&!z.tt){const ll=z.c.map(c=>[c[1],c[0]]);L.polyline(ll,{color:'#f47b00',weight:7,opacity:.9,lineCap:'butt'}).addTo(wzLayer);L.polyline(ll,{color:'#fff',weight:7,dashArray:'6 6',lineCap:'butt'}).bindTooltip(tip,{sticky:true}).addTo(wzLayer)}
+      L.marker([z._c[1],z._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc cone${z.kind==='closed'&&z.on?' pulse':''}">${CONE_SVG(z.kind)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).bindTooltip(tip).addTo(wzLayer)});
     legIncidents(r).forEach(x=>{if(!x._c||ttWork(x))return;const k=INC_ICON(x.iconCategory);
       L.marker([x._c[1],x._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc ${k}${incSev(x)>=3?' pulse':''}">${INC_SVG[k]}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
        .bindTooltip(`${esc(CAT[x.iconCategory]||'Incident')}${x.roadNumbers?.length?' on '+esc(x.roadNumbers.join(', ')):''}: ${esc(x.events?.map(e=>e.description).join('; ')||'')}`).addTo(layer)})});
@@ -1522,7 +1523,7 @@ function buildFx(){FX=[];if(!map)return;
       FX.push({ll,f,id:FX.length+1})})});
   renderLegend();fxKick()}
 function renderLegend(){let el=$('#fxkey');if(!el){el=document.createElement('div');el.id='fxkey';$('#mapwrap').appendChild(el);
-    el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick()}else if(e.target.closest('.fxh b'))el.classList.toggle('open')})}
+    el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick();syncWzLayer()}else if(e.target.closest('.fxh b'))el.classList.toggle('open')})}
   const has=k=>FX.some(x=>x.f[k]);const items=[['rain','Rain',FX.some(x=>x.f.rain&&!x.f.bolt)],['bolt','Thunderstorms',has('bolt')],['snow','Snow',has('snow')],['sleet','Sleet / freezing rain',has('sleet')],['ice','Icy road',has('ice')],['fog','Fog',has('fog')],['wind','Strong wind',has('wind')],['heat','Extreme heat',has('heat')]].filter(x=>x[2]);
   const inc=R.some(r=>r&&r.rk&&legIncidents(r).some(x=>!ttWork(x))),wk=R.some(r=>r&&r.rk&&legWork(r).length),hist=FX.some(x=>x.f.hist);
   el.hidden=!items.length&&!inc&&!wk;
