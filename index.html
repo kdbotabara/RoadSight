@@ -230,6 +230,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <div class="pr"><div class="pf"><label for="pqMin">Least driving a day <small>hours</small></label><input type="number" id="pqMin" min="0" max="16" step="0.5" placeholder="2" inputmode="decimal"></div><div class="pf"><label for="pqMax">Most driving a day <small>hours</small></label><input type="number" id="pqMax" min="0.5" max="16" step="0.5" placeholder="8" inputmode="decimal"></div></div>
     <div class="pf"><label for="pqStops">Number of stops <small>overnight, charging and breaks</small></label><input type="number" id="pqStops" min="0" max="40" step="1" placeholder="Choose for me" inputmode="numeric"></div>
     <label class="ck"><input type="checkbox" id="pqEV"> I’m driving an electric vehicle</label>
+    <label class="ck"><input type="checkbox" id="pqPets"> I’m traveling with pets <small class="mute">(overnight stops near pet-friendly hotels)</small></label>
     <div class="pf" id="pqRangeW" hidden><label for="pqRange">Range on a full charge <small id="pqRangeU">miles</small></label><input type="number" id="pqRange" min="50" max="700" step="10" inputmode="numeric"><small class="mute">Charging stops use Tesla Superchargers; many are open to other EVs.</small></div>
     <fieldset><legend>Avoid</legend>
       <label class="ck"><input type="checkbox" id="pqWx"> Significant weather</label><label class="ck"><input type="checkbox" id="pqDark"> Driving in darkness</label><label class="ck"><input type="checkbox" id="pqCrime"> High-crime areas</label></fieldset>
@@ -1543,20 +1544,20 @@ async function townsAlong(rts){const need=rts.filter(rt=>!rt._towns);if(!need.le
         if(m.off>(k==='lodging'?2.6:k==='rest'||k==='plaza'?.8:1.7))return;items.push({k,lat,lon,km:m.km,t:m.pos,off:m.off,name})})});
     if(tiles.length&&!got)return;  // nothing loaded: leave unset so the planner falls back
     rt._towns=svcGroups(rt,items).map(g=>{const n=k=>g.items.filter(x=>x.k===k).length;
-      return{lat:g.lat,lon:g.lon,pos:g.t,km:g.km,kind:g.solo||'exit',gas:n('gas')+n('truck'),food:n('food'),lodge:n('lodging'),truck:n('truck'),
+      return{lat:g.lat,lon:g.lon,pos:g.t,km:g.km,kind:g.solo||'exit',gas:n('gas')+n('truck'),food:n('food'),lodge:n('lodging'),pet:g.items.filter(x=>x.k==='lodging'&&PETRX.test(x.name||'')).length,truck:n('truck'),
         name:(g.items.find(x=>x.k==='truck')||g.items.find(x=>x.k===g.solo)||{}).name||''}})});
   return need.every(rt=>rt._towns)}
 /* "Kingdom City, Missouri" for an exit; "Eagle Rest Area (near Town, State)" for a rest area or service plaza */
 async function townName(t){const pl=await placeName(t.lat,t.lon);
   if(t.kind==='rest'||t.kind==='plaza')return t.name?(pl?`${t.name} (near ${pl})`:t.name):`${t.kind==='rest'?'Rest area':'Service plaza'}${pl?' near '+pl:''}`;
   return pl||(t.name?t.name+' area':'Exit area')}
-const svcTxt=t=>t?[t.truck?'truck stop':'',t.kind==='rest'?'rest area':t.kind==='plaza'?'service plaza':'',t.food?'food':'',t.gas&&!t.truck?'gas':'',t.lodge?t.lodge+(t.lodge===1?' hotel':' hotels'):''].filter(Boolean).join(', '):'';
+const svcTxt=(t,pets)=>t?[t.truck?'truck stop':'',t.kind==='rest'?'rest area':t.kind==='plaza'?'service plaza':'',t.food?'food':'',t.gas&&!t.truck?'gas':'',t.lodge?t.lodge+(t.lodge===1?' hotel':' hotels')+(pets&&t.pet?` (${t.pet} pet-friendly)`:''):''].filter(Boolean).join(', '):'';
 /* stopping places on a route: exits with services, truck stops, plazas, rest areas and (for an EV, or when the data can't be loaded) Superchargers */
 function stopPlaces(rt,q){const out=[],T=rt._towns||[];
   T.forEach(t=>{if(t.kind==='exit'&&!t.food&&!t.gas&&!t.lodge)return;
-    out.push({pos:t.pos,km:t.km,lat:t.lat,lon:t.lon,town:t,kind:t.kind,lodge:t.lodge,w:t.kind==='plaza'||t.truck||(t.food&&t.gas)?0:t.kind==='rest'?.15:.1})});
-  if(q.ev||!rt._towns)scAlong(rt).forEach(x=>{const lodge=T.filter(t=>t.lodge&&hav(t.lat,t.lon,x.s.lat,x.s.lon)<2.5).reduce((a,t)=>a+t.lodge,0);
-    out.push({pos:x.pos,km:x.km,lat:x.s.lat,lon:x.s.lon,sc:x.s,kind:'sc',lodge,w:q.ev?0:.05})});
+    out.push({pos:t.pos,km:t.km,lat:t.lat,lon:t.lon,town:t,kind:t.kind,lodge:t.lodge,pet:t.pet||0,w:t.kind==='plaza'||t.truck||(t.food&&t.gas)?0:t.kind==='rest'?.15:.1})});
+  if(q.ev||!rt._towns)scAlong(rt).forEach(x=>{const nb=T.filter(t=>t.lodge&&hav(t.lat,t.lon,x.s.lat,x.s.lon)<2.5),lodge=nb.reduce((a,t)=>a+t.lodge,0),pet=nb.reduce((a,t)=>a+(t.pet||0),0);
+    out.push({pos:x.pos,km:x.km,lat:x.s.lat,lon:x.s.lon,sc:x.s,kind:'sc',lodge,pet,w:q.ev?0:.05})});
   return out.filter(x=>!q.avoidCrime||!((crimeAt(x.lon,x.lat)||{}).rate>=HIGH_CRIME)).sort((a,b)=>a.pos-b.pos)}
 /* one candidate schedule on one route. opt.offs: start-time shift in hours per day; opt.shift: days later */
 function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o.tz,probs=[],notes=[];const offs=opt.offs||[],shift=opt.shift||0,L0=opt.leave||q.leave;
@@ -1578,9 +1579,11 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
     if(i<N-1){// end the day in a town (or at a Supercharger for an EV), never at a random point; later days must still fit the daily limit
       const floor=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*.97),hi=Math.min(end+15*60,pos+cap,T-1800);
       const near=(lo,score,f)=>{const c=places.filter(x=>x.pos>=lo&&x.pos<=hi&&f(x));return c.length?c.reduce((b,x)=>score(x)<score(b)?x:b):null};
-      const sc0=x=>Math.abs(x.pos-end)/3600+(q.ev?(x.sc?0:.6):0)-Math.min(x.lodge||0,6)*.04,inn=x=>x.lodge>0,any=()=>true;
-      let pick=near(Math.max(floor,end-90*60),sc0,inn)||near(Math.max(floor,end-3*3600),sc0,inn)||near(Math.max(floor,pos+cap*.4),sc0,inn)||near(Math.max(floor,end-90*60),sc0,any);
-      if(pick){end=pick.pos;stops.push({pos:end,type:'overnight',sc:pick.sc||null,town:pick.town||null,lodge:pick.lodge||0,lat:pick.lat,lon:pick.lon,day:i});if(!pick.lodge)notes.push(`No hotels are listed near the end of day ${i+1}; book lodging ahead.`);else if(q.ev&&!pick.sc)notes.push(`No Supercharger near the end of day ${i+1}; plan to charge overnight where you stay.`)}
+      const sc0=x=>Math.abs(x.pos-end)/3600+(q.ev?(x.sc?0:.6):0)-Math.min(x.lodge||0,6)*.04-(q.pets?Math.min(x.pet||0,3)*.08:0),inn=x=>x.lodge>0,pet=x=>x.pet>0,any=()=>true;
+      const tryAll=f=>near(Math.max(floor,end-90*60),sc0,f)||near(Math.max(floor,end-3*3600),sc0,f)||near(Math.max(floor,pos+cap*.4),sc0,f);
+      let pick=(q.pets?tryAll(pet):null)||tryAll(inn)||near(Math.max(floor,end-90*60),sc0,any);
+      if(pick&&q.pets&&!pick.pet&&pick.lodge)notes.push(`No pet-friendly chain hotel is close enough to the end of day ${i+1}, so the overnight stop has other hotels; call ahead to ask about pets.`);
+      if(pick){end=pick.pos;stops.push({pos:end,type:'overnight',sc:pick.sc||null,town:pick.town||null,lodge:pick.lodge||0,pet:pick.pet||0,lat:pick.lat,lon:pick.lon,day:i});if(!pick.lodge)notes.push(`No hotels are listed near the end of day ${i+1}; book lodging ahead.`);else if(q.ev&&!pick.sc)notes.push(`No Supercharger near the end of day ${i+1}; plan to charge overnight where you stay.`)}
       else{if(q.avoidCrime)end=calmPos(rt,end,Math.max(floor,end-45*60),hi);const c=coordAt(rt,end);stops.push({pos:end,type:'overnight',lat:c.lat,lon:c.lon,day:i,remote:true});
         notes.push(`Day ${i+1} ends on a remote stretch with no town nearby${places.length?'':' (stop data could not be loaded)'}. Book lodging ahead${q.ev?' that has EV charging':''}.`)}}
     days.push({i,p0:pos,p1:end,date:st.ds});pos=end}
@@ -1741,7 +1744,7 @@ function planToTrip(res){const {q,sc}=res,rt=sc.rt,tzK=k=>tzAtK(rt,k,q.o.tz);
     if(rt.alt){const m=coordAt(rt,(pts[j]+pts[j+1])/2);L.via={lat:+m.lat.toFixed(5),lon:+m.lon.toFixed(5),label:'planned route',for:key(stops[j])+'>'+key(stops[j+1])}}
     legs.push(L)}
   const types=sc.stops.map(s=>s.type);
-  return{stops,legs,plan:{made:Date.now(),label:`${short(q.o.name)} → ${short(q.d.name)}`,route:rt.label,pref:(res.base?routeTags(res.base)(sc):[]).join(', ').toLowerCase(),avoid:[q.avoidWx&&'significant weather',q.avoidDark&&'driving in darkness',q.avoidCrime&&'high-crime areas'].filter(Boolean),
+  return{stops,legs,plan:{made:Date.now(),label:`${short(q.o.name)} → ${short(q.d.name)}`,route:rt.label,pref:(res.base?routeTags(res.base)(sc):[]).join(', ').toLowerCase(),avoid:[q.avoidWx&&'significant weather',q.avoidDark&&'driving in darkness',q.avoidCrime&&'high-crime areas'].filter(Boolean),pets:!!q.pets,
     ev:!!q.ev,days:sc.N,types,notes:res.notes,filled:res.filled,q:{...q,o:{...q.o},d:{...q.d}}}}}
 
 /* ---------- planner dialog ---------- */
@@ -1758,7 +1761,7 @@ function openPlanner(){const f=$('#planForm'),last=S.plan?.q,a=S.stops[0],b=S.st
   const setP=(id,p)=>{pqPlace[id]=p&&p.lat!=null?{name:p.name,lat:p.lat,lon:p.lon,cc:p.cc||'',tz:p.tz||null}:null;$('#'+id).value=pqPlace[id]?.name||''};
   setP('pqO',a?.lat!=null?a:last?.o);setP('pqD',b?.lat!=null&&S.stops.length>1?b:last?.d);
   $('#pqL').value=last&&!last.leaveAuto&&last.leaveSet&&last.leave>=todayStr()?last.leave:'';$('#pqL').min=todayStr();$('#pqA').value=last?.arrive&&last.arrive>=todayStr()?last.arrive:'';$('#pqA').min=todayStr();
-  if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqEV').checked=!!last.ev;
+  if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqEV').checked=!!last.ev;$('#pqPets').checked=!!last.pets;
     $('#pqWx').checked=!!last.avoidWx;$('#pqDark').checked=!!last.avoidDark;$('#pqCrime').checked=!!last.avoidCrime}
   $('#pqRangeU').textContent=units==='imperial'?'miles':'km';$('#pqRange').placeholder=units==='imperial'?'250':'400';$('#pqRangeW').hidden=!$('#pqEV').checked;
   $('#pqErr').textContent='';f.hidden=false;$('#pqOut').hidden=true;$('#planDlg').showModal()}
@@ -1768,7 +1771,7 @@ function readQ(){const num=id=>{const v=$('#'+id).value.trim();return v===''?nul
   const rng=num('pqRange');
   return{errs:[...new Set(errs)],q:{o,d,leave:$('#pqL').value||null,leaveSet:!!$('#pqL').value,arrive:$('#pqA').value||null,minH:num('pqMin'),maxH:num('pqMax'),stops:num('pqStops')!=null?Math.round(num('pqStops')):null,
     ev:$('#pqEV').checked,range:$('#pqEV').checked&&rng?rng*(units==='imperial'?1.609:1):null,
-    avoidWx:$('#pqWx').checked,avoidDark:$('#pqDark').checked,avoidCrime:$('#pqCrime').checked}}}
+    avoidWx:$('#pqWx').checked,avoidDark:$('#pqDark').checked,avoidCrime:$('#pqCrime').checked,pets:$('#pqPets').checked}}}
 let planSeq2=0;
 async function goPlanner(){const {errs,q}=readQ();if(errs.length){$('#pqErr').textContent=errs.join(' ');return}
   const seq=++planSeq2;$('#planForm').hidden=true;const out=$('#pqOut');out.hidden=false;
@@ -1792,8 +1795,8 @@ function planResultHTML(res){const back='<button class="btn" type="button" data-
     const mid=sc.stops.filter(s=>s.day===i&&s.type!=='overnight');const hz=[...new Set(ev.hz.filter(x=>dayOf(sc,x.p.eta)===i).map(x=>x.t))];
     const zs=d.tz!==d.tzE?' '+(fmt(d.start,d.tz,{timeZoneName:'short'}).split(' ').pop()):'',ze=d.tz!==d.tzE?' '+(fmt(d.end,d.tzE,{timeZoneName:'short'}).split(' ').pop()):'';
     return `<li><div class="pqdh"><b>Day ${i+1} · ${fD(d.start,d.tz)}</b><span>${dur(d.drive)} driving</span></div>
-      <div>Leave ${nm(from?from.name:q.o.name)} at ${fT(d.start,d.tz)}${zs} → ${to?`${nm(to.name)} <span class="pqt">Overnight</span>${to.town?` <span class="pqbk">${esc(svcTxt(to.town))}</span>`:to.lodge?` <span class="pqbk">${to.lodge} hotel${to.lodge===1?'':'s'} nearby</span>`:''}`:nm(q.d.name)} by ${fT(d.end,d.tzE)}${ze}</div>
-      ${mid.length?`<div class="mute">${mid.map(s=>`${icon[s.type]}: ${nm(s.name)} (${BUFM[s.type]} min)${s.town?` <span class="pqbk">${esc(svcTxt(s.town))}</span>`:''}${s.backup?` <span class="pqbk">backup: ${nm(s.backup.n)}, ${U.dist(s.backup.km*1000)} further</span>`:''}`).join(' · ')}</div>`:''}
+      <div>Leave ${nm(from?from.name:q.o.name)} at ${fT(d.start,d.tz)}${zs} → ${to?`${nm(to.name)} <span class="pqt">Overnight</span>${to.town?` <span class="pqbk">${esc(svcTxt(to.town,q.pets))}</span>`:to.lodge?` <span class="pqbk">${to.lodge} hotel${to.lodge===1?'':'s'} nearby${q.pets&&to.pet?` (${to.pet} pet-friendly)`:''}</span>`:''}`:nm(q.d.name)} by ${fT(d.end,d.tzE)}${ze}</div>
+      ${mid.length?`<div class="mute">${mid.map(s=>`${icon[s.type]}: ${nm(s.name)} (${BUFM[s.type]} min)${s.town?` <span class="pqbk">${esc(svcTxt(s.town,q.pets))}</span>`:''}${s.backup?` <span class="pqbk">backup: ${nm(s.backup.n)}, ${U.dist(s.backup.km*1000)} further</span>`:''}`).join(' · ')}</div>`:''}
       ${hz.length?`<div class="pqhz">${hz.slice(0,4).map(t=>esc(t)).join(' · ')}</div>`:''}</li>`}).join('')+'</ol>';
   if(ev.hz.length){const legsHint=ev.hist>.5?'These come from past years’ weather.':'After you use this plan, each affected leg suggests other routes and departure times.';
     h+=`<p class="pqwarn">Some stretches have hazards. ${legsHint}</p>`}
@@ -1816,13 +1819,13 @@ async function pickRoute(alt){const res=PL.res,base=res?.base;if(!base||res.sc.r
     try{r=await finishPlan(base,sc,t=>{st.lastChild.textContent=t})}catch(e){r=null;st.textContent='Couldn’t update the plan: '+e.message}finally{PL.busy=false}
     if(!r||seq!==planSeq2)return}
   PL.res=r;const y=out.closest('dialog')?.scrollTop;out.innerHTML=planResultHTML(r);const d=out.closest('dialog');if(d&&y!=null)d.scrollTop=y;out.querySelector('tr.on input')?.focus({preventScroll:true})}
-function usePlan(){const res=PL.res;if(!res?.sc)return;store.set('rt.prev',S);const t=planToTrip(res);S={stops:t.stops,legs:t.legs,plan:t.plan};R=[];fitSig='';save();$('#planDlg').close();renderItin();plan();
+function usePlan(){const res=PL.res;if(!res?.sc)return;if(res.q.pets){svcCats.pets=1;svcCats.lodging=1;store.set('rt.svcc',svcCats)}store.set('rt.prev',S);const t=planToTrip(res);S={stops:t.stops,legs:t.legs,plan:t.plan};R=[];fitSig='';save();$('#planDlg').close();renderItin();plan();
   $('#sharedBar').innerHTML='<span>Your planned trip is loaded. Your previous trip was saved.</span><button class="btn" id="restorePrev">Restore previous trip</button>';$('#sharedBar').hidden=false}
 /* plan summary above the itinerary: what was planned and which legs need attention */
 function renderPlanSum(){const el=$('#planSum');if(!el)return;const p=S.plan;if(!p){el.innerHTML='';return}
   const att=R.map((r,i)=>{if(!r||r.err||!r.samples)return null;const [c,t]=legStatus(r);return /bad|warn/.test(c)?{i,c,t}:null}).filter(Boolean);
   el.innerHTML=`<details class="plansum" ${S.planOpen===false?'':'open'}><summary><b>Planned trip</b><span class="mute">${esc(p.label)} · ${p.pref?esc(p.pref)+' route ':''}${esc(p.route)} · ${p.days} day${p.days>1?'s':''}</span></summary>
-   ${p.avoid.length?`<p>Avoiding ${esc(p.avoid.join(', '))}.</p>`:''}${p.notes.length?`<ul>${p.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
+   ${p.avoid.length?`<p>Avoiding ${esc(p.avoid.join(', '))}.</p>`:''}${p.pets?'<p>Traveling with pets: overnight stops are near pet-friendly chain hotels where possible. Turn on Stops &amp; services on the map to see them.</p>':''}${p.notes.length?`<ul>${p.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
    ${att.length?`<p><b>Legs that need attention</b></p><ul class="pqatt">${att.map(a=>`<li><span class="badge ${a.c}">${esc(a.t)}</span> <a href="#leg${a.i}" data-goleg="${a.i}">Leg ${a.i+1}: ${esc(short(S.stops[a.i].name))} → ${esc(short(S.stops[a.i+1].name))}</a></li>`).join('')}</ul><p class="mute">Open a leg to see its advice, other routes and departure times.</p>`:R.length&&R.some(legLoading)?'<p class="mute"><span class="spin" aria-hidden="true"></span>Checking weather along each leg…</p>':R.every(r=>r&&r.samples)?'<p>No legs need special attention right now.</p>':''}
    <div class="links"><button class="btn" data-replan="1">Plan again</button></div></details>`}
 
