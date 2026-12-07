@@ -1152,10 +1152,17 @@ const TILES=[
  ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}','Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors'],
  ['https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png','© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'],
  ['https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png','© OpenStreetMap contributors © CARTO']];
+/* wide screens: the map column fills exactly the visible window below the header (which scrolls away),
+   so the whole map, including the legend at its foot, is always in view. Phones and tablets keep their CSS height. */
+let mapFitH=0,mapFitT=0;
+function fitMapHeight(){const w=$('#mapwrap');if(!w)return;if(innerWidth<=900){if(mapFitH){w.style.height='';mapFitH=0;if(map)map.invalidateSize({pan:false})}return}
+  const top=Math.max(0,$('header').getBoundingClientRect().bottom),h=Math.round(innerHeight-top);if(h===mapFitH)return;
+  mapFitH=h;w.style.height=h+'px';clearTimeout(mapFitT);mapFitT=setTimeout(()=>{if(map)map.invalidateSize({pan:false})},120)}
+addEventListener('scroll',()=>requestAnimationFrame(fitMapHeight),{passive:true});addEventListener('resize',fitMapHeight);
 function useTiles(n){if(tl)map.removeLayer(tl);if(n>=TILES.length)return;let bad=0,good=0;
   tl=L.tileLayer(TILES[n][0],{maxZoom:17,attribution:TILES[n][1]}).addTo(map);
   tl.on('tileload',()=>good++);tl.on('tileerror',()=>{if(++bad>=4&&!good)useTiles(n+1)});}
-function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (could not load the map library).';return}
+function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map unavailable (could not load the map library).';return}
   if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);fxInit();sevInit();crimeInit()}
   layer.clearLayers();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
   R.forEach((r,i)=>{const A=r&&ALT[r.altKey];(A?.routes||[]).forEach((o,k)=>{const on=altShow===i+':'+k;
