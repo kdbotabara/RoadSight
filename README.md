@@ -27,11 +27,10 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Detours around road closures:** when a road closure (from a state work zone feed or TomTom) is in place on a leg when you'd pass, the leg keeps showing it and offers up to two detours that stay clear of the closed stretch, with the extra time and distance, **Show on map** and **Use this detour**. Detours are found by routing around points to either side of the closure, so official signed detours can differ.
 - **Wildfires near the route:** current fires within 25 miles, with size, containment and distance, from the National Interagency Fire Center. They are also marked on the map.
 - **Official sources:** the agencies covering each leg, emergency services first. That means each county's sheriff, fire and emergency management, then state patrol and road reports, then National Weather Service forecast offices, with links to their pages and social accounts.
-- **Map overlays:**
+- **Map overlays** (all in one **Layers** button at the top right of the map, which shows how many are on and flags a severe weather alert on your route):
+  - Weather & road effects (on by default): animated weather on the road, construction cones and work-zone stripes, and reported incidents, with a key at the bottom of the map.
   - Severe weather alert areas (toggle).
   - Day markers on multi-day trips ("Day 1", "Day 2"…) where each day's driving starts; click one to zoom to that day.
-  - Animated weather on the road (rain, snow, sleet, ice, fog, wind, lightning and heat haze).
-  - Reported incidents.
   - Suggested alternate routes.
   - County violent crime overlay (toggle).
   - Tesla Superchargers near the route (toggle).
@@ -41,7 +40,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 
 Open `index.html` in any modern browser. There's nothing to install and no account is needed. Your trip and settings are saved in your browser.
 
-On phones (screens 700 px wide or narrower) the header is compact, the map's overlay toggles sit behind one **Layers** button, the weather key collapses to its title, and the route planner opens full screen with the route comparison shown as cards. Wider screens are unaffected.
+On phones (screens 700 px wide or narrower) the header is compact, the weather key collapses to its title, and the route planner opens full screen with the route comparison shown as cards. Wider screens are unaffected.
 
 Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Traffic data** for live incidents and closures. The key is stored only in your browser.
 

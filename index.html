@@ -196,7 +196,14 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
 @media(prefers-reduced-motion:no-preference){.card{animation:in .3s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
 
 /* ---------- phones (700px and narrower). Everything below applies only at this size; the desktop layout is unchanged. ---------- */
-.layersctl{display:none}
+/* map overlays live behind one Layers button at every screen size */
+#map .crctl{display:none}
+#mapwrap.layers-open #map .crctl{display:block;width:280px;max-width:none}
+#mapwrap.layers-open .leaflet-top.leaflet-right{max-height:calc(100% - 20px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:6px}
+.layersbtn{display:flex;align-items:center;gap:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;padding:8px 12px;min-height:44px;font:600 15px/1 Overpass,system-ui,sans-serif}
+.layersbtn svg{flex:none}.layersbtn .n{background:var(--sign);color:var(--signink);border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
+.layersbtn .al{background:#c81414;color:#fff;border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
+.effctl .tgb[aria-pressed=true] .tg{background:#2557a7!important}
 @media(max-width:700px){
   header{padding:10px 14px 12px;gap:8px 12px;border-bottom-width:4px}
   header h1{font-size:24px}header p{display:none}
@@ -207,11 +214,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
   #mapwrap{height:52vh;min-height:320px}
   /* overlay toggles live behind one Layers button */
   .layersctl{display:block}
-  #map .crctl{display:none}
-  #mapwrap.layers-open #map .crctl{display:block;max-width:none;width:calc(100vw - 92px)}
-  #mapwrap.layers-open .leaflet-top.leaflet-right{max-height:calc(100% - 20px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:6px}
-  .layersbtn{display:flex;align-items:center;gap:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;padding:8px 12px;min-height:44px;font:600 15px/1 Overpass,system-ui,sans-serif}
-  .layersbtn svg{flex:none}.layersbtn .n{background:var(--sign);color:var(--signink);border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
+  #mapwrap.layers-open #map .crctl{width:calc(100vw - 92px)}
   /* weather key: just its title until tapped */
   #fxkey{font-size:12px;padding:6px 10px;bottom:22px;max-width:calc(100% - 20px)}
   #fxkey:not(.open) .fxi,#fxkey:not(.open) .fxh2{display:none}
@@ -1212,15 +1215,21 @@ function crimeInit(){map.createPane('crime').style.zIndex=350;
   const C2=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl');L.DomEvent.disableClickPropagation(d);
     d.addEventListener('click',e=>{if(e.target.closest('button'))setCrime(!crimeOn)});d.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS')crKeyOpen=e.target.open},true);return d}});
   crimeCtl=new C2().addTo(map);renderCrimeCtl();if(crimeOn)setCrime(true);scInit();svcInit();layersInit()}
-/* phones: one Layers button opens the overlay toggles (CSS hides it on wider screens) */
+/* one Layers button opens the overlay toggles (weather & road effects, alerts, crime, Superchargers, stops) */
 var layersCtl=null;
 function layersInit(){const C6=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','layersctl');L.DomEvent.disableClickPropagation(d);
     d.addEventListener('click',e=>{if(!e.target.closest('.layersbtn'))return;e.stopPropagation();const o=$('#mapwrap').classList.toggle('layers-open');renderLayersBtn();if(o)$('#mapwrap .leaflet-top.leaflet-right').scrollTop=0});return d}});
-  layersCtl=new C6().addTo(map);const c=layersCtl.getContainer();c.parentNode.prepend(c);renderLayersBtn();
+  layersCtl=new C6().addTo(map);const c=layersCtl.getContainer();c.parentNode.prepend(c);effInit();renderLayersBtn();
   map.on('click',e=>{const t=e.originalEvent?.target;if(t&&(!t.isConnected||t.closest?.('.leaflet-control')))return;  // taps on a toggle that just redrew itself
     if($('#mapwrap').classList.contains('layers-open')){$('#mapwrap').classList.remove('layers-open');renderLayersBtn()}})}
-function renderLayersBtn(){if(!layersCtl)return;const n=[sevOn,crimeOn,scOn,svcOn].filter(Boolean).length,o=$('#mapwrap').classList.contains('layers-open');
-  layersCtl.getContainer().innerHTML=`<button class="layersbtn" aria-expanded="${o}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8.5 12 14l10-5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m2 13 10 5.5L22 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>${o?'Close':'Layers'}${n&&!o?`<span class="n">${n} on</span>`:''}</button>`}
+/* weather & road effects (animated weather, construction, reported incidents): a toggle in the Layers panel, on by default */
+var effCtl=null;
+function effInit(){const C7=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl effctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
+    d.addEventListener('click',e=>{if(!e.target.closest('button.tgb'))return;e.stopPropagation();fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick();syncWzLayer();renderEffCtl()});return d}});
+  effCtl=new C7().addTo(map);layersCtl.getContainer().after(effCtl.getContainer());renderEffCtl()}
+function renderEffCtl(){if(!effCtl)return;effCtl.getContainer().innerHTML=`<button class="tgb" aria-pressed="${fxOn}"><span class="tg"></span>Weather &amp; road effects</button><div class="crkey"><small>${fxOn?'Animated weather, construction cones and reported incidents along the route.':'Hidden: animated weather, construction cones and reported incidents.'}</small></div>`;renderLayersBtn()}
+function renderLayersBtn(){if(!layersCtl)return;const n=[fxOn,sevOn,crimeOn,scOn,svcOn].filter(Boolean).length,o=$('#mapwrap').classList.contains('layers-open'),al=R.some(r=>r&&r.samples&&legSevere(r).length);
+  layersCtl.getContainer().innerHTML=`<button class="layersbtn" aria-expanded="${o}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8.5 12 14l10-5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m2 13 10 5.5L22 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>${o?'Close':'Layers'}${n&&!o?`<span class="n">${n} on</span>`:''}${al&&!o?'<span class="al" title="A severe weather alert covers part of your route">Alert on route</span>':''}</button>`}
 function renderCrimeCtl(msg){renderLayersBtn();if(!crimeCtl)return;const d=crimeCtl.getContainer();
   d.innerHTML=`<button aria-pressed="${crimeOn}"><span class="tg"></span>Crime overlay</button>`+(crimeOn||msg?`<div class="crkey">${msg?`<p>${esc(msg)}</p>`:`<details ${crKeyOpen?'open':''}><summary>Violent crime per 100,000 people, by county</summary><div class="crkey" style="padding:6px 0 0">
     ${CR_CLASS.map(([a,b,o])=>`<span class="crr"><i style="background:rgba(200,20,20,${o})"></i>${b>1e8?a+' or more':a+'–'+b}</span>`).join('')}
@@ -1523,11 +1532,11 @@ function buildFx(){FX=[];if(!map)return;
       FX.push({ll,f,id:FX.length+1})})});
   renderLegend();fxKick()}
 function renderLegend(){let el=$('#fxkey');if(!el){el=document.createElement('div');el.id='fxkey';$('#mapwrap').appendChild(el);
-    el.addEventListener('click',e=>{if(e.target.closest('button')){fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick();syncWzLayer()}else if(e.target.closest('.fxh b'))el.classList.toggle('open')})}
+    el.addEventListener('click',e=>{if(e.target.closest('.fxh b'))el.classList.toggle('open')})}
   const has=k=>FX.some(x=>x.f[k]);const items=[['rain','Rain',FX.some(x=>x.f.rain&&!x.f.bolt)],['bolt','Thunderstorms',has('bolt')],['snow','Snow',has('snow')],['sleet','Sleet / freezing rain',has('sleet')],['ice','Icy road',has('ice')],['fog','Fog',has('fog')],['wind','Strong wind',has('wind')],['heat','Extreme heat',has('heat')]].filter(x=>x[2]);
   const inc=R.some(r=>r&&r.rk&&legIncidents(r).some(x=>!ttWork(x))),wk=R.some(r=>r&&r.rk&&legWork(r).length),hist=FX.some(x=>x.f.hist);
-  el.hidden=!items.length&&!inc&&!wk;
-  el.innerHTML=`<div class="fxh"><b>On the road when you pass</b><button aria-pressed="${fxOn}">${fxOn?'Hide effects':'Show effects'}</button></div>`+
+  el.hidden=!fxOn||(!items.length&&!inc&&!wk);
+  el.innerHTML=`<div class="fxh"><b>On the road when you pass</b></div>`+
     items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')+(wk?`<span class="fxi"><span class="swc">${CONE_SVG('works')}</span>Construction</span>`:'')+(hist?'<small class="fxh2">Some stretches show typical conditions from past years, not a forecast.</small>':'')}
 function fxKick(){if(!fxRaf&&fxCv)fxRaf=requestAnimationFrame(fxFrame)}
 function fxInit(){const pane=map.createPane('fx');pane.style.zIndex=450;pane.style.pointerEvents='none';
