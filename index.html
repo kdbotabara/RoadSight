@@ -643,7 +643,10 @@ async function findDetours(i){const r=R[i];if(!r||!r.coords||legVia(i))return;co
   DET[key]={routes:keep.slice(0,2).map((c,n,A)=>({via:c.via,label:viaLabel(c.rt,main)+(n&&viaLabel(A[0].rt,main)===viaLabel(c.rt,main)?' (longer option)':''),dur:c.rt.dur,dist:c.rt.dist,coords:c.rt.coords})),closures:cls.map(c=>c.label)};
   if(!DET[key].routes.length)DET[key].none=true;renderLeg(i);drawMap()}
 async function findDetoursAll(){const seq=++detSeq;for(let i=0;i<R.length;i++){if(seq!==detSeq)return;try{await findDetours(i)}catch{const r=R[i];if(r){const cls=legClosures(r);if(cls.length)DET[detKey(r,cls)]={err:true}}}}}
-function detourHTML(i,r){const cls=legClosures(r);if(!cls.length)return'';const D=DET[detKey(r,cls)],tz=S.stops[i].tz;
+const avoided=i=>{const v=legVia(i);return v?.detour?(v.avoid||[]).filter(a=>typeof a==='object'&&isFinite(a.lat)):[]};
+function detourHTML(i,r){const av=avoided(i);
+  if(av.length)return `<div class="closure" role="note"><b>Road closure you’re avoiding</b><ul>${av.map(c=>`<li><b>${esc(c.label)}</b>${c.desc?` — ${esc(c.desc.slice(0,140))}${c.desc.length>140?'…':''}`:''}<small> (${esc(c.src||'')})</small></li>`).join('')}</ul><p class="mute">This leg uses the detour ${esc(legVia(i).label||'')}, so the closed road isn’t on your route. It’s still marked on the map. If the closure has cleared, use <b>Back to the original route</b> below.</p></div>`;
+  const cls=legClosures(r);if(!cls.length)return'';const D=DET[detKey(r,cls)],tz=S.stops[i].tz;
   let h=`<div class="closure" role="note"><b>Road closed on your route</b><ul>${cls.map(c=>`<li><b>${esc(c.label)}</b>, around ${fT(r.start+c.t*1000,tz)}${c.desc?` — ${esc(c.desc.slice(0,140))}${c.desc.length>140?'…':''}`:''}<small> (${esc(c.src)})</small></li>`).join('')}</ul>`;
   if(!D||D.busy)h+='<p class="mute"><span class="spin" aria-hidden="true"></span>Looking for detours that avoid it…</p>';
   else if(D.err)h+='<p class="mute">Detours couldn’t be checked right now. Check the state road report for the official detour.</p>';
@@ -691,7 +694,7 @@ async function searchAlts(i,r,base){const a=S.stops[i],b=S.stops[i+1],main=C.rou
     .map(c=>({via:c.via,label:viaLabel(c.rt,main),dur:c.rt.dur,dist:c.rt.dist,score:c.score,left:c.left,coords:c.rt.coords}));
   return out}
 function altHTML(i,r,timeFirst){const v=legVia(i),A=ALT[r.altKey],L0=S.legs[i],tzA=S.stops[i].tz;let h='';
-  if(v)h+=v.detour?`<div class="alt on"><div><b>Using a detour ${esc(v.label||'')}</b><small>Avoids: ${esc((v.avoid||[]).join('; ')||'a road closure')}. Check that the closure is still in place before you go.</small></div><div class="altb"><button class="btn" data-unvia="${i}">Back to the original route</button></div></div>`
+  if(v)h+=v.detour?`<div class="alt on"><div><b>Using a detour ${esc(v.label||'')}</b><small>Avoids: ${esc([...new Set((v.avoid||[]).map(a=>typeof a==='string'?a:a.label))].join('; ')||'a road closure')}. Check that the closure is still in place before you go.</small></div><div class="altb"><button class="btn" data-unvia="${i}">Back to the original route</button></div></div>`
     :`<div class="alt on"><div><b>Using the safer route ${esc(v.label||'')}</b><small>You chose this instead of the fastest route.</small></div><div class="altb"><button class="btn" data-unvia="${i}">Back to fastest route</button></div></div>`;
   if(A&&A.err)h+='<p class="mute">Could not check alternate routes right now.</p>';
   else if(A&&!A.none&&!A.busy){const nm=a=>a.length?a.join(', ').toLowerCase():'';
@@ -914,6 +917,7 @@ function legWork(r){const W=C.wz[r.rk],out=[];if(!r.coords)return out;const pad=
 const wzSev=z=>z.kind==='closed'?(z.on?3:2):z.kind==='detour'?2:1;
 const CONE_SVG=k=>`<svg viewBox="0 0 26 26">${k==='closed'?'<circle cx="13" cy="13" r="12" fill="#c0261b" stroke="#fff" stroke-width="1.6"/>':'<circle cx="13" cy="13" r="12" fill="#fff" stroke="#f28c00" stroke-width="1.6"/>'}<path d="M11.3 5h3.4l4.6 14.2H6.7Z" fill="#f47b00" stroke="${k==='closed'?'#fff':'#a34f00'}" stroke-width=".8" stroke-linejoin="round"/><path d="M10.3 9.2h5.4l1 3.1H9.3ZM8.6 14.4h8.8l.9 2.6H7.7Z" fill="#fff"/><rect x="4.6" y="19" width="16.8" height="2.6" rx="1" fill="${k==='closed'?'#fff':'#f47b00'}"/></svg>`;
 function workHTML(r,legStates,tzA){if(!r.samples.some(isUS))return'';const W=C.wz[r.rk];let h='<h3>Construction and closures</h3>';
+  {const av=avoided(R.indexOf(r));if(av.length)h+=`<p><b>Avoided by your detour:</b> ${esc([...new Set(av.map(c=>c.label))].join('; '))}. Listed below is what’s on the detour route.</p>`}
   if(!W)return h+'<p class="mute"><span class="spin" aria-hidden="true"></span>Checking state work zone reports for this leg…</p>';
   const L=legWork(r),near=z=>r.samples.reduce((b,p)=>Math.abs(p.eta-z.eta)<Math.abs(b.eta-z.eta)?p:b,r.samples[0]);
   const cnt=k=>L.filter(z=>z.kind===k).length,pl=(n,a,b)=>n+' '+(n===1?a:b);
@@ -1132,6 +1136,8 @@ function drawMap(){if(!window.L){$('#mapnote').textContent='Map unavailable (cou
   R.forEach((r,i)=>{const A=r&&ALT[r.altKey];(A?.routes||[]).forEach((o,k)=>{const on=altShow===i+':'+k;
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#1f8a4c',weight:on?6:4,dashArray:'10 7',opacity:on?1:.85}).bindTooltip(`Safer option for leg ${i+1}: ${esc(o.label)}`,{sticky:true}).addTo(layer)})});
+  S.legs.forEach((_,i)=>avoided(i).forEach(c=>L.marker([c.lat,c.lon],{icon:L.divIcon({className:'',html:`<div class="inc cone">${CONE_SVG('closed')}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
+    .bindTooltip(`${esc(c.label)} (avoided by your detour on leg ${i+1})${c.desc?': '+esc(c.desc.slice(0,120)):''}`).addTo(layer)));
   R.forEach((r,i)=>{if(!r||!r.coords||!r.samples)return;const D=DET[detKey(r,legClosures(r))];(D?.routes||[]).forEach((o,k)=>{const on=altShow==='d'+i+':'+k;
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#d9480f',weight:on?6:4,dashArray:'10 7',opacity:on?1:.85}).bindTooltip(`Detour around the road closure on leg ${i+1}: ${esc(o.label)} (+${dur(Math.max(0,o.dur-r.dur))})`,{sticky:true}).addTo(layer)})});
@@ -1575,7 +1581,7 @@ $('#itin').addEventListener('click',e=>{if(e.target.dataset.key)openKey();const 
   if(d.usealt){const [i,k]=d.usealt.split(':').map(Number),r=R[i],o=ALT[r?.altKey]?.routes?.[k];if(!o)return;
     S.legs[i].via={lat:o.via.lat,lon:o.via.lon,label:o.label,for:key(S.stops[i])+'>'+key(S.stops[i+1])};altShow=null;save();plan()}
   if(d.usedet){const [i,k]=d.usedet.split(':').map(Number),r=R[i],cls=r?legClosures(r):[],o=DET[detKey(r,cls)]?.routes?.[k];if(!o)return;
-    S.legs[i].via={lat:o.via.lat,lon:o.via.lon,label:o.label,detour:true,avoid:[...new Set(cls.map(c=>c.label))],for:key(S.stops[i])+'>'+key(S.stops[i+1])};altShow=null;save();plan()}
+    S.legs[i].via={lat:o.via.lat,lon:o.via.lon,label:o.label,detour:true,avoid:cls.map(c=>({label:c.label,lat:+c.lat.toFixed(5),lon:+c.lon.toFixed(5),desc:(c.desc||'').slice(0,200),src:c.src})),for:key(S.stops[i])+'>'+key(S.stops[i+1])};altShow=null;save();plan()}
   if(d.showdet){const [i,k]=d.showdet.split(':').map(Number),r=R[i],o=DET[detKey(r,legClosures(r))]?.routes?.[k];if(!o||!map)return;altShow='d'+d.showdet;drawMap();
     map.fitBounds(o.coords.map(c=>[c[1],c[0]]).concat(r.coords.map(c=>[c[1],c[0]])),{padding:[40,40]});$('#mapwrap').scrollIntoView({behavior:'smooth',block:'nearest'})}
   if(d.unvia){delete S.legs[+d.unvia].via;save();plan()}
