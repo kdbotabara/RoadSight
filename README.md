@@ -34,7 +34,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
   - Suggested alternate routes.
   - County violent crime overlay (toggle).
   - Tesla Superchargers near the route (toggle).
-  - Stops & services (toggle): gas, food, lodging, truck stops, rest areas and service plazas within about a mile of the route, grouped by exit so one marker shows what each exit offers. Filter by type. Zoomed out to the whole trip, only the stops between legs get a marker summarizing what's within about 2 miles; zoom in to see every exit along the way. Where those markers would overlap, the busiest exits, truck stops and rest areas are shown first. Click a marker for names, when you'd reach it and directions. The places ship with the app (no live map server needed).
+  - Stops & services (toggle): gas, food, lodging, truck stops, rest areas and service plazas within about a mile of the route, grouped by exit so one marker shows what each exit offers. Filter by type, with a **Pet-friendly only** option for lodging that keeps chains whose policy accepts pets at all or most locations (Motel 6, Red Roof, La Quinta, Home2 and Homewood Suites, Candlewood, Extended Stay America, Drury, Kimpton, Sonesta, Aloft); fees, size limits and individual hotels vary. Zoomed out to the whole trip, only the stops between legs get a marker summarizing what's within about 2 miles; zoom in to see every exit along the way. Where those markers would overlap, the busiest exits, truck stops and rest areas are shown first. Click a marker for names, when you'd reach it and directions. The places ship with the app (no live map server needed).
 
 ## Using it
 
