@@ -364,9 +364,11 @@ const sNo=async(q,sig)=>{const j=await getJSON('https://nominatim.openstreetmap.
 function merge(lists){const out=[];for(const l of lists)for(const r of l||[])if(!out.some(o=>hav(o.lat,o.lon,r.lat,r.lon)<3&&short(o.name).split(',')[0]===short(r.name).split(',')[0]))out.push(r);return out.slice(0,7)}
 function geocode(q,sig,onUpdate){const k=q.toLowerCase();if(GC[k]){onUpdate(GC[k],true);return}
   sPh(q,sig).catch(()=>sig.aborted?[]:sNo(q,sig)).then(r=>r,()=>[]).then(r=>{if(sig.aborted)return;const m=merge([r]);if(m.length)GC[k]=m;onUpdate(m,true)})}
+{const P=store.get('rt.place',{});Object.assign(C.place,P.p||{});Object.assign(C.st,P.s||{})}
+let placeSaveT=0;const placeSave=()=>{clearTimeout(placeSaveT);placeSaveT=setTimeout(()=>{const ks=Object.keys(C.place).filter(k=>C.place[k]).slice(-4000),p={},st={};ks.forEach(k=>{p[k]=C.place[k];if(C.st[k])st[k]=C.st[k]});store.set('rt.place',{p,s:st})},800)};
 async function placeName(lat,lon){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in C.place)return C.place[k];
   try{const j=await getJSON(`https://photon.komoot.io/reverse?lang=en&limit=1&lat=${lat}&lon=${lon}`);const p=j.features[0]?.properties||{};
-    const town=p.city||p.town||p.village||p.county||p.name||'';const st=p.state||'';if(st&&(p.countrycode||'').toUpperCase()==='US')C.st[k]=st;return C.place[k]=town?(st&&st!==town?town+', '+st:town):''}catch{return C.place[k]=''}}
+    const town=p.city||p.town||p.village||p.county||p.name||'';const st=p.state||'';if(st&&(p.countrycode||'').toUpperCase()==='US')C.st[k]=st;C.place[k]=town?(st&&st!==town?town+', '+st:town):'';placeSave();return C.place[k]}catch{return C.place[k]=''}}
 
 /* ---------- itinerary UI ---------- */
 function stopHTML(s,i,n){const role=i===0?'Origin':i===n-1?'Destination':'Stop '+i;
@@ -478,14 +480,17 @@ const NWS='https://api.weather.gov',FC_DAYS=7,fcEnd=()=>Date.now()+FC_DAYS*864e5
 const wxFresh=k=>C.wx[k]&&Date.now()-(C.wxT[k]||0)<WX_TTL;
 async function nwsGet(url,tries=3){for(let a=0;;a++){try{return await getJSON(url,{headers:{Accept:'application/geo+json'}},25000)}
   catch(e){if(a+1>=tries||e.status===404||e.status===400)throw e;await sleep(900*(a+1)*(a+1))}}}
-C.grid=store.get('rt.grid',{});let gridSaveT=0;const GRIDP={};
+C.grid=store.get('rt.grid',{});Object.assign(C.zone,store.get('rt.zone',{}));Object.assign(C.office,store.get('rt.office',{}));let gridSaveT=0;const GRIDP={};
 const saveGrid=()=>{clearTimeout(gridSaveT);gridSaveT=setTimeout(()=>{const ks=Object.keys(C.grid);if(ks.length>4000)ks.slice(0,ks.length-4000).forEach(k=>delete C.grid[k]);store.set('rt.grid',C.grid)},400)};
 /* grid square and time zone for a spot: {g:'ICT/62,33',tz}, 0 outside NWS coverage, null if NWS didn't answer */
-async function nwsPoint(lat,lon){const k=(+lat).toFixed(2)+','+(+lon).toFixed(2);if(k in C.grid)return C.grid[k];if(GRIDP[k])return GRIDP[k];
-  return GRIDP[k]=(async()=>{try{const j=await nwsGet(`${NWS}/points/${(+lat).toFixed(4)},${(+lon).toFixed(4)}`);const q=j.properties||{};
-      C.grid[k]=q.gridId?{g:`${q.gridId}/${q.gridX},${q.gridY}`,tz:q.timeZone||null}:0;
-      if(!(k in C.pt))C.pt[k]={cwa:q.cwa||'',county:(q.county||'').split('/').pop(),city:q.relativeLocation?.properties?.city||'',state:q.relativeLocation?.properties?.state||''}}
-    catch(e){if(e.status===404||e.status===400)C.grid[k]=0;else return null}finally{delete GRIDP[k]}
+/* one saved lookup per ~1 km spot serves the forecast, time zones, alerts and the official-sources list */
+const ptOf=e=>e?{cwa:e.cwa||'',county:e.county||'',fz:e.fz||'',city:e.city||'',state:e.state||''}:null;
+async function nwsPoint(lat,lon){const k=(+lat).toFixed(2)+','+(+lon).toFixed(2),e=C.grid[k];
+  if(k in C.grid&&(e===0||e.cwa!==undefined)){if(!(k in C.pt))C.pt[k]=ptOf(e);return e}if(GRIDP[k])return GRIDP[k];
+  return GRIDP[k]=(async()=>{try{const j=await nwsGet(`${NWS}/points/${(+lat).toFixed(4)},${(+lon).toFixed(4)}`);const q=j.properties||{},z=u=>(u||'').split('/').pop();
+      C.grid[k]=q.gridId?{g:`${q.gridId}/${q.gridX},${q.gridY}`,tz:q.timeZone||null,cwa:q.cwa||'',county:z(q.county),fz:z(q.forecastZone),city:q.relativeLocation?.properties?.city||'',state:q.relativeLocation?.properties?.state||''}:0;
+      C.pt[k]=ptOf(C.grid[k])}
+    catch(e){if(e.status===404||e.status===400){C.grid[k]=0;C.pt[k]=null}else return null}finally{delete GRIDP[k]}
     saveGrid();return C.grid[k]})()}
 const isoH=d=>{const m=/P(?:(\d+)D)?(?:T(?:(\d+)H)?)?/.exec(d||'');return m?(+(m[1]||0))*24+(+(m[2]||0)):1};
 function gpLayer(P,name){const L=P[name],out=new Map();if(!L?.values)return out;const f=/degF/.test(L.uom||'')?v=>(v-32)*5/9:v=>v;
@@ -518,7 +523,7 @@ async function nwsGrid(g,lat,lon){const c=GP[g]||gpStore[g];if(c&&Date.now()-c.t
       const o=GP[g]={t:Date.now(),d};delete gpStore[g];gpStore[g]=o;gpSave();return o}
     finally{delete GPP[g]}})()}
 async function fetchWx(samples){const pts=[];samples.forEach(p=>{if(p.eta<=fcEnd()&&!wxFresh(p.k)&&!pts.some(q=>q.k===p.k))pts.push(p)});if(!pts.length)return null;
-  let err=null;await pool(pts,4,async p=>{const [la,lo]=p.k.split(',').map(Number),g=await nwsPoint(la,lo);
+  let err=null;await pool(pts,6,async p=>{const [la,lo]=p.k.split(',').map(Number),g=await nwsPoint(la,lo);
     if(g===0){C.wx[p.k]={none:true};C.wxT[p.k]=Date.now();return}
     if(!g){err=err||new Error('the location lookup failed');return}
     try{const G=await nwsGrid(g.g,la,lo);C.wx[p.k]={timezone:g.tz,hourly:G.d};C.wxT[p.k]=G.t}catch(e){err=err||e}});
@@ -789,15 +794,18 @@ const FIRE_KM=40;const FIRE_SVG=a=>`<svg viewBox="0 0 26 26"><circle cx="13" cy=
 function routeDist(r,lat,lon){const c=r.coords,{cd,ct}=routeCum(r.rk),kx=111.32*Math.cos(lat*Math.PI/180),ky=110.57;let bd=1e9,bk=1,bq=0;
   for(let k=1;k<c.length;k++){const [ax,ay]=c[k-1],[bx,by]=c[k];const px=(lon-ax)*kx,py=(lat-ay)*ky,dx=(bx-ax)*kx,dy=(by-ay)*ky,L2=dx*dx+dy*dy,q=L2?Math.max(0,Math.min(1,(px*dx+py*dy)/L2)):0,d=Math.hypot(px-q*dx,py-q*dy);if(d<bd){bd=d;bk=k;bq=q}}
   return{off:bd,km:cd[bk-1]+(cd[bk]-cd[bk-1])*bq,t:ct[bk-1]+(ct[bk]-ct[bk-1])*bq}}
-async function fetchFires(){await pool(R.filter(r=>r&&r.coords&&!r.err&&!C.fire[r.rk]&&r.samples.some(isUS)),2,async r=>{let a0=90,a1=-90,o0=180,o1=-180;r.coords.forEach(([x,y])=>{a0=Math.min(a0,y);a1=Math.max(a1,y);o0=Math.min(o0,x);o1=Math.max(o1,x)});
-  const pa=FIRE_KM/111,po=pa/Math.cos((a0+a1)/2*Math.PI/180);
-  const q=new URLSearchParams({where:"IncidentTypeCategory='WF'",geometry:[o0-po,a0-pa,o1+po,a1+pa].map(x=>x.toFixed(4)).join(','),geometryType:'esriGeometryEnvelope',inSR:'4326',spatialRel:'esriSpatialRelIntersects',
-    outFields:'IncidentName,IncidentSize,PercentContained,FireDiscoveryDateTime,POOState,POOCounty,ModifiedOnDateTime_dt,UniqueFireIdentifier,ContainmentDateTime',outSR:'4326',f:'json',resultRecordCount:'500'});
-  try{const j=await getJSON(FIRE_URL+'?'+q);if(j.error)throw 0;
-    C.fire[r.rk]=(j.features||[]).filter(f=>f.geometry&&isFinite(f.geometry.x)).map(f=>{const a=f.attributes,d=routeDist(r,f.geometry.y,f.geometry.x);
+/* one query covering every leg that still needs fires, then each leg keeps those within FIRE_KM of its route */
+async function fetchFires(){const legs=R.filter(r=>r&&r.coords&&!r.err&&!C.fire[r.rk]&&r.samples.some(isUS));if(!legs.length)return;
+  const bbOf=r=>{let a0=90,a1=-90,o0=180,o1=-180;r.coords.forEach(([x,y])=>{a0=Math.min(a0,y);a1=Math.max(a1,y);o0=Math.min(o0,x);o1=Math.max(o1,x)});const pa=FIRE_KM/111,po=pa/Math.cos((a0+a1)/2*Math.PI/180);return[o0-po,a0-pa,o1+po,a1+pa]};
+  const bbs=legs.map(bbOf),U=[Math.min(...bbs.map(b=>b[0])),Math.min(...bbs.map(b=>b[1])),Math.max(...bbs.map(b=>b[2])),Math.max(...bbs.map(b=>b[3]))];
+  const q=new URLSearchParams({where:"IncidentTypeCategory='WF'",geometry:U.map(x=>x.toFixed(4)).join(','),geometryType:'esriGeometryEnvelope',inSR:'4326',spatialRel:'esriSpatialRelIntersects',
+    outFields:'IncidentName,IncidentSize,PercentContained,FireDiscoveryDateTime,POOState,POOCounty,ModifiedOnDateTime_dt,UniqueFireIdentifier,ContainmentDateTime',outSR:'4326',f:'json',resultRecordCount:'2000'});
+  let feats;try{const j=await getJSON(FIRE_URL+'?'+q);if(j.error)throw 0;feats=(j.features||[]).filter(f=>f.geometry&&isFinite(f.geometry.x))}catch{legs.forEach(r=>C.fire[r.rk]=null);return}
+  legs.forEach((r,n)=>{const bb=bbs[n];
+    C.fire[r.rk]=feats.filter(f=>f.geometry.x>=bb[0]&&f.geometry.x<=bb[2]&&f.geometry.y>=bb[1]&&f.geometry.y<=bb[3]).map(f=>{const a=f.attributes,d=routeDist(r,f.geometry.y,f.geometry.x);
       return{name:String(a.IncidentName||'Unnamed').trim().replace(/\s+fire$/i,''),acres:+a.IncidentSize||0,pct:a.PercentContained==null?null:Math.round(+a.PercentContained),found:+a.FireDiscoveryDateTime||null,upd:+a.ModifiedOnDateTime_dt||null,
         st:String(a.POOState||'').replace(/^US-/,''),county:String(a.POOCounty||''),active:!a.ContainmentDateTime&&(a.PercentContained==null||+a.PercentContained<100),lat:f.geometry.y,lon:f.geometry.x,...d}})
-      .filter(f=>f.off<=FIRE_KM).sort((x,y)=>y.active-x.active||x.off-y.off)}catch{C.fire[r.rk]=null}})}
+      .filter(f=>f.off<=FIRE_KM).sort((x,y)=>y.active-x.active||x.off-y.off)})}
 const legFires=r=>(r&&r.rk&&C.fire[r.rk])||[];
 const farOut=r=>r.start-Date.now()>14*864e5;
 const fireRisk=(r,km)=>farOut(r)?[]:legFires(r).filter(f=>f.active&&f.off<=km);
@@ -813,11 +821,11 @@ function fireHTML(r,tz){if(!r.samples.some(isUS))return'';const F=C.fire[r.rk];l
 const PATROL={AL:'Alabama State Troopers (ALEA)',AK:'Alaska State Troopers',AZ:'Arizona Department of Public Safety',AR:'Arkansas State Police',CA:'California Highway Patrol',CO:'Colorado State Patrol',CT:'Connecticut State Police',DE:'Delaware State Police',FL:'Florida Highway Patrol',GA:'Georgia State Patrol',HI:'Hawaii Department of Law Enforcement',ID:'Idaho State Police',IL:'Illinois State Police',IN:'Indiana State Police',IA:'Iowa State Patrol',KS:'Kansas Highway Patrol',KY:'Kentucky State Police',LA:'Louisiana State Police',ME:'Maine State Police',MD:'Maryland State Police',MA:'Massachusetts State Police',MI:'Michigan State Police',MN:'Minnesota State Patrol',MS:'Mississippi Highway Patrol',MO:'Missouri State Highway Patrol',MT:'Montana Highway Patrol',NE:'Nebraska State Patrol',NV:'Nevada Highway Patrol',NH:'New Hampshire State Police',NJ:'New Jersey State Police',NM:'New Mexico State Police',NY:'New York State Police',NC:'North Carolina State Highway Patrol',ND:'North Dakota Highway Patrol',OH:'Ohio State Highway Patrol',OK:'Oklahoma Highway Patrol',OR:'Oregon State Police',PA:'Pennsylvania State Police',RI:'Rhode Island State Police',SC:'South Carolina Highway Patrol',SD:'South Dakota Highway Patrol',TN:'Tennessee Highway Patrol',TX:'Texas Department of Public Safety',UT:'Utah Highway Patrol',VT:'Vermont State Police',VA:'Virginia State Police',WA:'Washington State Patrol',WV:'West Virginia State Police',WI:'Wisconsin State Patrol',WY:'Wyoming Highway Patrol'};
 const ST_NAME=n=>Object.keys(US_ST).find(k=>US_ST[k]===n);
 async function fetchAgencies(){const pts=[];R.forEach(r=>r&&r.samples&&r.samples.forEach(p=>{if(!isUS(p))return;const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);if(!(k in C.pt)&&!pts.some(q=>q.pk===k))pts.push({lat:p.lat,lon:p.lon,pk:k})}));
-  await pool(pts,4,async p=>{try{const j=await getJSON(`https://api.weather.gov/points/${p.lat.toFixed(4)},${p.lon.toFixed(4)}`,{headers:{Accept:'application/geo+json'}});const q=j.properties||{};
-    C.pt[p.pk]={cwa:q.cwa||'',county:(q.county||'').split('/').pop(),city:q.relativeLocation?.properties?.city||'',state:q.relativeLocation?.properties?.state||''}}catch{C.pt[p.pk]=null}});
+  await pool(pts,4,async p=>{const g=await nwsPoint(p.lat,p.lon);if(g==null&&!(p.pk in C.pt))C.pt[p.pk]=null});
   const zones=[...new Set(Object.values(C.pt).filter(Boolean).map(x=>x.county).filter(z=>z&&!(z in C.zone)))],offs=[...new Set(Object.values(C.pt).filter(Boolean).map(x=>x.cwa).filter(o=>o&&!(o in C.office)))];
   await Promise.all([pool(zones,4,async z=>{try{const j=await getJSON('https://api.weather.gov/zones/county/'+z,{headers:{Accept:'application/geo+json'}});C.zone[z]={name:j.properties?.name||'',st:j.properties?.state||z.slice(0,2)}}catch{C.zone[z]=null}}),
-    pool(offs,3,async o=>{try{const j=await getJSON('https://api.weather.gov/offices/'+o,{headers:{Accept:'application/geo+json'}});C.office[o]=j.name||o}catch{C.office[o]=null}})])}
+    pool(offs,3,async o=>{try{const j=await getJSON('https://api.weather.gov/offices/'+o,{headers:{Accept:'application/geo+json'}});C.office[o]=j.name||o}catch{C.office[o]=null}})]);
+  const keep=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v));if(zones.length)store.set('rt.zone',keep(C.zone));if(offs.length)store.set('rt.office',keep(C.office))}
 const gsearch=q=>'https://www.google.com/search?q='+encodeURIComponent(q);
 function agencyHTML(r,legStates,li){if(!r.samples.some(isUS))return'';const pts=r.samples.filter(isUS).map(p=>C.pt[p.lat.toFixed(2)+','+p.lon.toFixed(2)]);
   if(pts.some(x=>x===undefined))return '<h3>Official sources</h3><p class="mute"><span class="spin" aria-hidden="true"></span>Finding the agencies that cover this leg…</p>';let h='';
@@ -834,7 +842,16 @@ function agencyHTML(r,legStates,li){if(!r.samples.some(isUS))return'';const pts=
   if(offs.length)h+=`<div><b>Weather</b><ul>${offs.map(o=>`<li><span>National Weather Service ${esc(C.office[o]||o)}</span><span class="sl">${a('https://www.weather.gov/'+o.toLowerCase(),'Forecast office page')}</span></li>`).join('')}</ul></div>`;
   return `<details class="srcd" data-src="${li}" ${S.legs[li]?.src?'open':''}><summary><span class="srch">Official sources</span><span class="mute">${esc(sum||'Agencies covering this leg')}</span></summary>${h}</div></details>`}
 async function fetchAlerts(seq){const pts=[];R.forEach(r=>r&&r.samples.forEach(p=>{if(isUS(p)){const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);if(!(k in C.alerts)&&!pts.some(q=>q.ak===k))pts.push({...p,ak:k})}}));
-  await pool(pts,4,async p=>{try{const j=await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`,{headers:{Accept:'application/geo+json'}});
+  if(!pts.length)return;
+  // the zones for each point come from the shared NWS point lookup (usually already saved)
+  await pool(pts,4,p=>nwsPoint(p.lat,p.lon));
+  const zoned=pts.filter(p=>C.pt[p.ak]?.county),states=[...new Set(zoned.map(p=>C.pt[p.ak].county.slice(0,2)))];
+  if(states.length){try{const feats=[];for(let o=0;o<states.length;o+=10){const j=await getJSON(`https://api.weather.gov/alerts/active?area=${states.slice(o,o+10).join(',')}`,{headers:{Accept:'application/geo+json'}},30000);feats.push(...(j.features||[]))}
+      const A=feats.map(f=>({f,bb:f.geometry?gbb(f.geometry):null,ugc:new Set(f.properties?.geocode?.UGC||[])}));
+      zoned.forEach(p=>{const z=C.pt[p.ak];C.alerts[p.ak]=A.filter(a=>a.f.geometry?pip(p.lon,p.lat,a.f.geometry,a.bb):(a.ugc.has(z.county)||a.ugc.has(z.fz))).map(a=>a.f.properties)})}
+    catch{}}
+  // points without zone info, or if the area request failed: ask point by point as before
+  await pool(pts.filter(p=>!(p.ak in C.alerts)),4,async p=>{try{const j=await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`,{headers:{Accept:'application/geo+json'}});
     C.alerts[p.ak]=(j.features||[]).map(f=>f.properties)}catch{C.alerts[p.ak]=null}})}
 const isUS=p=>(p.lat>24&&p.lat<50&&p.lon>-125&&p.lon<-66)||(p.lat>51&&p.lat<72&&p.lon>-170&&p.lon<-129)||(p.lat>18.5&&p.lat<22.5&&p.lon>-161&&p.lon<-154);
 async function fetchNames(seq){const pts=[];R.forEach(r=>r&&r.samples.forEach(p=>pts.push(p)));await pool(pts,3,p=>placeName(p.lat,p.lon))}
