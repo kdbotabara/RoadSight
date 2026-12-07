@@ -452,6 +452,7 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
       C.route[k]=(await osrm(v?[a,v,b]:[a,b])).routes[0]}).catch(()=>{});
     if(seq!==planSeq)return;
     compute();renderItin();drawMap();
+    const wzP=fetchWZ(seq).then(()=>{if(seq!==planSeq)return;R.forEach((r,i)=>r&&renderLeg(i));drawMap()}).catch(()=>{});
     status('Getting forecasts…',true);
     WXERR=await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]));
     if(seq!==planSeq)return;compute();if(climNeeded().length){status('Loading the NOAA outlook and past years’ weather for dates beyond the 7-day forecast…',true);await fetchClim()}
@@ -459,7 +460,7 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
     status('Checking weather alerts and places…',true);
     await Promise.all([fetchAlerts(seq),fetchNames(seq),fetchTraffic(seq),fetchFires(),fetchAgencies(),fetchSevere()]);
-    await Promise.all([sevPrepare(),fetchWZ(seq)]);
+    await Promise.all([sevPrepare(),wzP,fetchWZ(seq)]);
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();sevAutoCheck();
     status('Looking for safer routes and times where needed…',true);await findAlts();if(seq!==planSeq)return;
@@ -895,10 +896,17 @@ function wzOnRoute(r,z){const c=z.c,pick=c.length<=3?c:[c[0],c[Math.floor(c.leng
   const m=c[Math.floor(c.length/2)],d=routeDist(r,m[1],m[0]);return{...z,_c:m,t:d.t,km:d.km}}
 // TomTom roadworks / lane closures (and closures that look like construction)
 const ttWork=x=>[7,9].includes(x.iconCategory)||(x.iconCategory===8&&/work|construct|maint|paving|bridge|repair|resurfac/i.test(x.events?.map(e=>e.description).join(' ')||''));
+/* states a leg passes through, from the shipped county map (no network lookups), checked about every 10 km;
+   falls back to stop names and reverse-geocoded sample names if the county map can't load */
+async function statesAlong(r,a,b){const out=new Set([stateOf(a),stateOf(b),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)])].filter(Boolean));
+  try{await getCounties();const c=r.coords,{cd}=cumOf(C.route[r.rk]||{coords:c,dur:r.dur});let last=-1e9;
+    c.forEach((q,k)=>{if(cd[k]-last<10&&k!==c.length-1)return;last=cd[k];const ab=ST_FIPS[String(countyAt(q[0],q[1])||'').slice(0,2)];if(ab&&US_ST[ab])out.add(US_ST[ab])})}catch{}
+  return[...out]}
+const CTY={};function countyAt(lon,lat){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in CTY)return CTY[k];const f=CNTY&&CNTY.gj.features.find(f=>pip(lon,lat,f.geometry,f.bb));return CTY[k]=f?f.id:null}
 async function fetchWZ(seq){const legs=R.filter(r=>r&&r.coords&&!r.err&&!C.wz[r.rk]&&r.samples.some(isUS));if(!legs.length)return;
   let reg=null,regErr=false;try{reg=await wzRegistry()}catch{regErr=true}
   await pool(legs,2,async r=>{const i=R.indexOf(r),a=S.stops[i],b=S.stops[i+1];
-    const sts=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
+    const sts=await statesAlong(r,a,b);
     const out={items:[],read:[],blocked:[],none:[],regErr};
     await Promise.all(sts.map(async st=>{const fds=(reg||[]).filter(f=>f.sts.includes(st.toLowerCase()));if(!fds.length){if(!regErr)out.none.push(st);return}
       let any=false,why='';for(const fd of fds){const F=await wzFeed(fd);if(F.ok){any=true;if(!out.read.some(x=>x.org===fd.org))out.read.push({st,org:fd.org});
