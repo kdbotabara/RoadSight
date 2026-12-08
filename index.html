@@ -373,9 +373,13 @@ function geocode(q,sig,onUpdate){const k=q.toLowerCase();if(GC[k]){onUpdate(GC[k
   sPh(q,sig).catch(()=>sig.aborted?[]:sNo(q,sig)).then(r=>r,()=>[]).then(r=>{if(sig.aborted)return;const m=merge([r]);if(m.length)GC[k]=m;onUpdate(m,true)})}
 {const P=store.get('rt.place',{});Object.assign(C.place,P.p||{});Object.assign(C.st,P.s||{})}
 let placeSaveT=0;const placeSave=()=>{clearTimeout(placeSaveT);placeSaveT=setTimeout(()=>{const ks=Object.keys(C.place).filter(k=>C.place[k]).slice(-4000),p={},st={};ks.forEach(k=>{p[k]=C.place[k];if(C.st[k])st[k]=C.st[k]});store.set('rt.place',{p,s:st})},800)};
-async function placeName(lat,lon){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in C.place)return C.place[k];
-  try{const j=await getJSON(`https://photon.komoot.io/reverse?lang=en&limit=1&lat=${lat}&lon=${lon}`);const p=j.features[0]?.properties||{};
-    const town=p.city||p.town||p.village||p.county||p.name||'';const st=p.state||'';if(st&&(p.countrycode||'').toUpperCase()==='US')C.st[k]=st;C.place[k]=town?(st&&st!==town?town+', '+st:town):'';placeSave();return C.place[k]}catch{return C.place[k]=''}}
+/* a label for a spot on the route: town name if known, else the nearest town from the NWS lookup, else the county */
+function spotName(p){const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);if(C.place[k])return C.place[k];const q=C.pt[k];if(q&&q.city)return`Near ${q.city}, ${q.state}`;
+  const id=CNTY&&countyAt(p.lon,p.lat),f=id&&CNTY.by[String(id)];if(f)return`${f.properties.name} County, ${ST_FIPS[String(id).slice(0,2)]||''}`;return''}
+let phFails=0,phPause=0;  // the free town-name service can be slow or rate-limited: wait less, and pause it after repeated failures
+async function placeName(lat,lon){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in C.place)return C.place[k];if(Date.now()<phPause)return'';
+  try{const j=await getJSON(`https://photon.komoot.io/reverse?lang=en&limit=1&lat=${lat}&lon=${lon}`,{},8000);phFails=0;const p=j.features[0]?.properties||{};
+    const town=p.city||p.town||p.village||p.county||p.name||'';const st=p.state||'';if(st&&(p.countrycode||'').toUpperCase()==='US')C.st[k]=st;C.place[k]=town?(st&&st!==town?town+', '+st:town):'';placeSave();return C.place[k]}catch{if(++phFails>=3){phPause=Date.now()+12e4;phFails=0}return''}}
 
 /* ---------- itinerary UI ---------- */
 function stopHTML(s,i,n){const role=i===0?'Origin':i===n-1?'Destination':'Stop '+i;
@@ -466,16 +470,19 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
       C.route[k]=(await osrm(v?[a,v,b]:[a,b])).routes[0]}).catch(()=>{});
     if(seq!==planSeq)return;
     compute();renderItin();drawMap();
-    const wzP=fetchWZ(seq).then(()=>{if(seq!==planSeq)return;R.forEach((r,i)=>r&&renderLeg(i));drawMap()}).catch(()=>{});
+    // everything that doesn't need the forecast starts now, alongside it, and shows as soon as it arrives
+    let rrT=0;const rr=()=>{if(rrT)return;rrT=setTimeout(()=>{rrT=0;if(seq!==planSeq)return;R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap()},700)};
+    const wzP=fetchWZ(seq,rr).then(rr).catch(()=>{});
+    const side=[fetchAlerts(seq).then(rr),fetchFires().then(rr),fetchAgencies(rr).then(rr),fetchTraffic(seq).then(rr),fetchSevere().then(()=>sevPrepare()).then(rr)].map(x=>x.catch(()=>{}));
+    fetchNames(seq,rr).then(rr).catch(()=>{});   // town names are labels only: nothing waits for them
     status('Getting forecasts…',true);
     {let pt=0;const prog=()=>{if(pt)return;pt=setTimeout(()=>{pt=0;if(seq!==planSeq)return;compute();R.forEach((r,i)=>r&&renderLeg(i))},1200)};  // show each leg's weather as it arrives
      WXERR=await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]),prog);clearTimeout(pt)}
     if(seq!==planSeq)return;compute();if(climNeeded().length){status('Loading the NOAA outlook and past years’ weather for dates beyond the 7-day forecast…',true);await fetchClim()}
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
-    status('Checking weather alerts and places…',true);
-    await Promise.all([fetchAlerts(seq),fetchNames(seq),fetchTraffic(seq),fetchFires(),fetchAgencies(),fetchSevere()]);
-    await Promise.all([sevPrepare(),wzP,fetchWZ(seq)]);
+    status('Checking weather alerts, construction and fires…',true);
+    await Promise.all([...side,wzP]);await fetchWZ(seq);
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();sevAutoCheck();
     status('Looking for safer routes and times where needed…',true);await findAlts();if(seq!==planSeq)return;
@@ -836,10 +843,12 @@ function fireHTML(r,tz){if(!r.samples.some(isUS))return'';const F=C.fire[r.rk];l
 /* ---------- official sources: who covers each leg (weather.gov points → county and forecast office) ---------- */
 const PATROL={AL:'Alabama State Troopers (ALEA)',AK:'Alaska State Troopers',AZ:'Arizona Department of Public Safety',AR:'Arkansas State Police',CA:'California Highway Patrol',CO:'Colorado State Patrol',CT:'Connecticut State Police',DE:'Delaware State Police',FL:'Florida Highway Patrol',GA:'Georgia State Patrol',HI:'Hawaii Department of Law Enforcement',ID:'Idaho State Police',IL:'Illinois State Police',IN:'Indiana State Police',IA:'Iowa State Patrol',KS:'Kansas Highway Patrol',KY:'Kentucky State Police',LA:'Louisiana State Police',ME:'Maine State Police',MD:'Maryland State Police',MA:'Massachusetts State Police',MI:'Michigan State Police',MN:'Minnesota State Patrol',MS:'Mississippi Highway Patrol',MO:'Missouri State Highway Patrol',MT:'Montana Highway Patrol',NE:'Nebraska State Patrol',NV:'Nevada Highway Patrol',NH:'New Hampshire State Police',NJ:'New Jersey State Police',NM:'New Mexico State Police',NY:'New York State Police',NC:'North Carolina State Highway Patrol',ND:'North Dakota Highway Patrol',OH:'Ohio State Highway Patrol',OK:'Oklahoma Highway Patrol',OR:'Oregon State Police',PA:'Pennsylvania State Police',RI:'Rhode Island State Police',SC:'South Carolina Highway Patrol',SD:'South Dakota Highway Patrol',TN:'Tennessee Highway Patrol',TX:'Texas Department of Public Safety',UT:'Utah Highway Patrol',VT:'Vermont State Police',VA:'Virginia State Police',WA:'Washington State Patrol',WV:'West Virginia State Police',WI:'Wisconsin State Patrol',WY:'Wyoming Highway Patrol'};
 const ST_NAME=n=>Object.keys(US_ST).find(k=>US_ST[k]===n);
-async function fetchAgencies(){const pts=[];R.forEach(r=>r&&r.samples&&r.samples.forEach(p=>{if(!isUS(p))return;const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);if(!(k in C.pt)&&!pts.some(q=>q.pk===k))pts.push({lat:p.lat,lon:p.lon,pk:k})}));
-  await pool(pts,4,async p=>{const g=await nwsPoint(p.lat,p.lon);if(g==null&&!(p.pk in C.pt))C.pt[p.pk]=null});
+async function fetchAgencies(onProgress){const pts=[];R.forEach(r=>r&&r.samples&&r.samples.forEach(p=>{if(!isUS(p))return;const k=p.lat.toFixed(2)+','+p.lon.toFixed(2);if(!(k in C.pt)&&!pts.some(q=>q.pk===k))pts.push({lat:p.lat,lon:p.lon,pk:k})}));
+  await pool(pts,4,async p=>{const g=await nwsPoint(p.lat,p.lon);if(g==null&&!(p.pk in C.pt))C.pt[p.pk]=null;if(onProgress)onProgress()});
   const zones=[...new Set(Object.values(C.pt).filter(Boolean).map(x=>x.county).filter(z=>z&&!(z in C.zone)))],offs=[...new Set(Object.values(C.pt).filter(Boolean).map(x=>x.cwa).filter(o=>o&&!(o in C.office)))];
-  await Promise.all([pool(zones,4,async z=>{try{const j=await getJSON('https://api.weather.gov/zones/county/'+z,{headers:{Accept:'application/geo+json'}});C.zone[z]={name:j.properties?.name||'',st:j.properties?.state||z.slice(0,2)}}catch{C.zone[z]=null}}),
+  try{await getCounties();const FIPS=Object.fromEntries(Object.entries(ST_FIPS).map(([f,a])=>[a,f]));
+    zones.forEach(z=>{const m=/^([A-Z]{2})C(\d{3})$/.exec(z),f=m&&FIPS[m[1]]&&CNTY.by[FIPS[m[1]]+m[2]];if(f)C.zone[z]={name:f.properties.name+(m[1]==='LA'?' Parish':' County'),st:m[1]}})}catch{}
+  await Promise.all([pool(zones.filter(z=>!(z in C.zone)),4,async z=>{try{const j=await getJSON('https://api.weather.gov/zones/county/'+z,{headers:{Accept:'application/geo+json'}});C.zone[z]={name:j.properties?.name||'',st:j.properties?.state||z.slice(0,2)}}catch{C.zone[z]=null}}),
     pool(offs,3,async o=>{try{const j=await getJSON('https://api.weather.gov/offices/'+o,{headers:{Accept:'application/geo+json'}});C.office[o]=j.name||o}catch{C.office[o]=null}})]);
   const keep=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v));if(zones.length)store.set('rt.zone',keep(C.zone));if(offs.length)store.set('rt.office',keep(C.office))}
 const gsearch=q=>'https://www.google.com/search?q='+encodeURIComponent(q);
@@ -870,7 +879,7 @@ async function fetchAlerts(seq){const pts=[];R.forEach(r=>r&&r.samples.forEach(p
   await pool(pts.filter(p=>!(p.ak in C.alerts)),4,async p=>{try{const j=await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`,{headers:{Accept:'application/geo+json'}});
     C.alerts[p.ak]=(j.features||[]).map(f=>f.properties)}catch{C.alerts[p.ak]=null}})}
 const isUS=p=>(p.lat>24&&p.lat<50&&p.lon>-125&&p.lon<-66)||(p.lat>51&&p.lat<72&&p.lon>-170&&p.lon<-129)||(p.lat>18.5&&p.lat<22.5&&p.lon>-161&&p.lon<-154);
-async function fetchNames(seq){const pts=[];R.forEach(r=>r&&r.samples.forEach(p=>pts.push(p)));await pool(pts,3,p=>placeName(p.lat,p.lon))}
+async function fetchNames(seq,onProgress){const pts=[];R.forEach(r=>r&&r.samples.forEach(p=>{if(!(p.lat.toFixed(2)+','+p.lon.toFixed(2) in C.place))pts.push(p)}));await pool(pts,3,async p=>{if(await placeName(p.lat,p.lon)&&onProgress)onProgress()})}
 
 /* TomTom incidents (optional) */
 async function fetchTraffic(seq){if(!tomKey)return;
@@ -909,8 +918,12 @@ function wzNorm(f,org,i){const p=f.properties||{},cd=p.core_details||p,g=f.geome
   const kph=+p.reduced_speed_limit_kph||(+p.reduced_speed_limit?+p.reduced_speed_limit*1.609:0);
   return{id:'wz:'+(f.id||p.road_event_id||org+i),src:org,kind,road:(cd.road_names||[]).filter(Boolean).join(' / '),dir:cd.direction||'',desc:String(cd.description||'').trim(),
     s:Date.parse(p.start_date),e:Date.parse(p.end_date),c,kph,workers:p.worker_presence?.are_workers_present===true,cross:[p.beginning_cross_street,p.ending_cross_street].filter(Boolean)}}
+/* feeds that failed or hung recently are skipped for 6 hours, so later loads don't wait on them */
+const wzBad=store.get('rt.wzbad',{});
 async function wzFeed(fd){if(WZF[fd.url])return WZF[fd.url];
-  return WZF[fd.url]=getJSON(fd.url,{},30000).then(j=>({ok:1,fs:(j.features||[]).map((f,i)=>wzNorm(f,fd.org,i)).filter(Boolean)}),e=>({err:e.status?'answered with an error':'can’t be read by your browser'}))}
+  if(wzBad[fd.url]&&Date.now()<wzBad[fd.url].until)return WZF[fd.url]=Promise.resolve({err:wzBad[fd.url].why});
+  return WZF[fd.url]=getJSON(fd.url,{},10000).then(j=>({ok:1,fs:(j.features||[]).map((f,i)=>wzNorm(f,fd.org,i)).filter(Boolean)}),e=>{const why=e.status?'answered with an error':'can’t be read by your browser';
+    wzBad[fd.url]={until:Date.now()+6*36e5,why};store.set('rt.wzbad',Object.fromEntries(Object.entries(wzBad).filter(([,v])=>v.until>Date.now())));return{err:why}})}
 // grid of route segments, ~1 km cells, for quick nearness checks
 function routeGrid(r){if(r._g)return r._g;const g=new Map(),c=r.coords,Q=.01;
   for(let k=1;k<c.length;k++){const [ax,ay]=c[k-1],[bx,by]=c[k],n=Math.max(1,Math.ceil(Math.max(Math.abs(bx-ax),Math.abs(by-ay))/Q));
@@ -936,16 +949,17 @@ async function statesAlong(r,a,b){const out=new Set([stateOf(a),stateOf(b),...r.
     c.forEach((q,k)=>{if(cd[k]-last<10&&k!==c.length-1)return;last=cd[k];const ab=ST_FIPS[String(countyAt(q[0],q[1])||'').slice(0,2)];if(ab&&US_ST[ab])out.add(US_ST[ab])})}catch{}
   return[...out]}
 const CTY={};function countyAt(lon,lat){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in CTY)return CTY[k];const f=CNTY&&CNTY.gj.features.find(f=>pip(lon,lat,f.geometry,f.bb));return CTY[k]=f?f.id:null}
-async function fetchWZ(seq){const legs=R.filter(r=>r&&r.coords&&!r.err&&!C.wz[r.rk]&&r.samples.some(isUS));if(!legs.length)return;
+async function fetchWZ(seq,onProgress){const legs=R.filter(r=>r&&r.coords&&!r.err&&!C.wz[r.rk]&&r.samples.some(isUS));if(!legs.length)return;
   let reg=null,regErr=false;try{reg=await wzRegistry()}catch{regErr=true}
   await pool(legs,2,async r=>{const i=R.indexOf(r),a=S.stops[i],b=S.stops[i+1];
     const sts=await statesAlong(r,a,b);
     const out={items:[],read:[],blocked:[],none:[],regErr};
     await Promise.all(sts.map(async st=>{const fds=(reg||[]).filter(f=>f.sts.includes(st.toLowerCase()));if(!fds.length){if(!regErr)out.none.push(st);return}
-      let any=false,why='';for(const fd of fds){const F=await wzFeed(fd);if(F.ok){any=true;if(!out.read.some(x=>x.org===fd.org))out.read.push({st,org:fd.org});
-        F.fs.forEach(z=>{if(out.items.some(q=>q.id===z.id))return;const m=wzOnRoute(r,z);if(m)out.items.push(m)})}else why=F.err}
+      let any=false,why='';const Fs=await Promise.all(fds.map(wzFeed));   // a state's feeds are asked at the same time
+      fds.forEach((fd,n)=>{const F=Fs[n];if(F.ok){any=true;if(!out.read.some(x=>x.org===fd.org))out.read.push({st,org:fd.org});
+        F.fs.forEach(z=>{if(out.items.some(q=>q.id===z.id))return;const m=wzOnRoute(r,z);if(m)out.items.push(m)})}else why=F.err});
       if(!any)out.blocked.push({st,why})}));
-    if(seq===planSeq||!C.wz[r.rk])C.wz[r.rk]=out}).catch(()=>{})}
+    if(seq===planSeq||!C.wz[r.rk])C.wz[r.rk]=out;if(onProgress)onProgress()}).catch(()=>{})}
 // everything construction-related on a leg, inside the travel window, in driving order
 function legWork(r){const W=C.wz[r.rk],out=[];if(!r.coords)return out;const pad=2*36e5;
   (W?.items||[]).forEach(z=>{const eta=r.start+z.t*1000;if(isFinite(z.e)&&z.e<r.start-pad)return;if(isFinite(z.s)&&z.s>r.arr+pad)return;
@@ -1094,7 +1108,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   h+=`<div class="facts"><div><span>Depart</span><b title="${esc(fDT(r.start,tzA))}">${fT(r.start,tzA)}</b><span>${fD(r.start,tzA)}</span></div>
    <div><span>Drive time</span><b>${dur(r.dur)}</b><span>without stops</span></div><div><span>Distance</span><b>${U.dist(r.dist)}</b><span>by road</span></div>
    <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div><!--ADV-->`;
-  h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)];const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
+  h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=spotName(p);const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
     const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
     if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.nous?'No NWS forecast here (US only)':p.miss?'Forecast didn’t load':'<span class="spin" aria-hidden="true"></span>Loading…'}</div></div>`;
     if(w.out)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?(p.nost?'No weather station nearby':'Past years didn’t load'):'<span class="spin" aria-hidden="true"></span>Loading outlook…'}</div></div>`;
@@ -1110,7 +1124,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
       ` Rerun RoadSight within 7 days of leaving for a detailed forecast.</p><b>In past years</b><p>Same week of the year, ${c.yrs}, from ${lp?.stations||1} NOAA weather station${lp?.stations===1?'':'s'} near the route${lp?`: snow fell somewhere along this leg on ${pc(lp.snow)} of those days, and rain or snow fell on up to ${pc(Math.max(lp.wet,lp.snow))}`:''}. Typical lows ${U.temp(Math.min(...r.samples.filter(p=>p.w?.clim).map(p=>p.w.tLo)))}, highs ${U.temp(Math.max(...r.samples.filter(p=>p.w?.clim).map(p=>p.w.tHi)))}. ${thin}</p></div>`}
   else if(r.samples.some(p=>p.w?.out)){const last=r.samples.find(p=>p.w?.out).w.last;h+=`<p class="mute">${r.miss?'':'<span class="spin" aria-hidden="true"></span>'}Part of this leg is beyond the 7-day forecast (it runs to ${fD(last,tzA)}). Loading the NOAA outlook and past years’ weather for it…</p>`}
   const rush=rushFlags(r,tzA),hol=holiday(r.start,tzA);
-  const nm=p=>C.place[p.lat.toFixed(2)+','+p.lon.toFixed(2)]||U.dist(p.km)+' in';
+  const nm=p=>spotName(p)||U.dist(p.km)+' in';
   const grp=pts=>{const G={};pts.forEach(p=>p.haz.forEach(x=>{if(x.t==='Driving after dark')return;(G[x.t]=G[x.t]||{...x,pts:[]}).pts.push(p);if(x.s>G[x.t].s){G[x.t].s=x.s;G[x.t].why=x.why}}));return Object.values(G).sort((x,y)=>y.s-x.s)};
   const hzLi=x=>{const f=x.pts[0],l=x.pts[x.pts.length-1];const tz=f.w?.tz||tzA;
     return `<li class="s${x.s}"><div><b>${esc(x.t)}</b> — ${esc(x.why)}<small>${f.w?.clim?'Past years':'Forecast'} · ${f===l?`around ${fT(f.eta,tz)} near ${esc(nm(f))}`:`${fT(f.eta,tz)} near ${esc(nm(f))} to ${fT(l.eta,l.w?.tz||tz)} near ${esc(nm(l))}`}</small></div></li>`};
