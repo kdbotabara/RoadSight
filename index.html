@@ -170,6 +170,7 @@ dialog::backdrop{background:#0008}
 .pqbig{display:flex;align-items:center;gap:12px;margin:6px 0 4px}.pqbig .spin{width:28px;height:28px;border-width:3px;color:var(--info);margin:0}
 #planDlg{max-width:640px;max-height:calc(100vh - 32px);overflow:auto;overflow-x:hidden}
 #planDlg .pf{margin:0 0 12px;position:relative}#planDlg label{display:block;font-weight:600;margin-bottom:4px}#planDlg label small,#planDlg .pf>small{font-weight:400;color:var(--mute)}
+#planDlg .datef{display:flex;gap:6px;align-items:center}#planDlg .datef input{flex:1;min-width:0}#planDlg .clr{flex:none;border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:6px 10px;min-height:40px;font-size:14px;cursor:pointer}#planDlg .clr:hover{border-color:var(--ink)}
 #planDlg .pr{display:grid;grid-template-columns:1fr 1fr;gap:12px}#planDlg fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:8px 12px 10px}#planDlg legend{font-weight:700;padding:0 4px}
 #planDlg .ck{display:flex;gap:10px;align-items:center;font-weight:500;min-height:40px;margin:0}#planDlg .ck input{width:20px;height:20px;min-height:0}
 #planDlg .ac ul{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--paper);border:1px solid var(--line);border-radius:8px;margin:2px 0 0;padding:4px 0;list-style:none;box-shadow:0 6px 18px #0003;max-height:260px;overflow:auto}
@@ -204,6 +205,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
 .layersbtn svg{flex:none}.layersbtn .n{background:var(--sign);color:var(--signink);border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
 .layersbtn .al{background:#c81414;color:#fff;border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
 .effctl .tgb[aria-pressed=true] .tg{background:#2557a7!important}
+.effkey{display:none;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:13px}
 @media(max-width:700px){
   header{padding:10px 14px 12px;gap:8px 12px;border-bottom-width:4px}
   header h1{font-size:24px}header p{display:none}
@@ -215,7 +217,9 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
   /* overlay toggles live behind one Layers button */
   .layersctl{display:block}
   #mapwrap.layers-open #map .crctl{width:calc(100vw - 92px)}
-  /* weather key: just its title until tapped */
+  #planDlg .pr.prd{grid-template-columns:1fr;gap:0}
+  /* weather key: inside the Layers panel on phones, off the map */
+  #fxkey{display:none!important}.effkey{display:flex}
   #fxkey{font-size:12px;padding:6px 10px;bottom:22px;max-width:calc(100% - 20px)}
   #fxkey:not(.open) .fxi,#fxkey:not(.open) .fxh2{display:none}
   #fxkey .fxh b{cursor:pointer}#fxkey .fxh b::after{content:" ▸";color:var(--mute)}#fxkey.open .fxh b::after{content:" ▾"}
@@ -269,7 +273,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <p class="mute">Answer what you can; anything left blank is filled in for you. The planner picks the route, stops and departure times using the same weather, alerts, daylight, charging and crime data as the rest of the app.</p>
     <div class="pf ac"><label for="pqO">Origin</label><input id="pqO" autocomplete="off" placeholder="Search a city, address or place" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
     <div class="pf ac"><label for="pqD">Destination</label><input id="pqD" autocomplete="off" placeholder="Search a city, address or place" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
-    <div class="pr"><div class="pf"><label for="pqL">Leave on <small>optional</small></label><input type="date" id="pqL"></div><div class="pf"><label for="pqA">Arrive by <small>optional</small></label><input type="date" id="pqA"></div></div>
+    <div class="pr prd"><div class="pf"><label for="pqL">Leave on <small>optional</small></label><div class="datef"><input type="date" id="pqL"><button type="button" class="clr" data-clear="pqL" aria-label="Clear the leave date" hidden>Clear</button></div></div><div class="pf"><label for="pqA">Arrive by <small>optional</small></label><div class="datef"><input type="date" id="pqA"><button type="button" class="clr" data-clear="pqA" aria-label="Clear the arrive-by date" hidden>Clear</button></div></div></div>
     <p class="mute" style="margin:-6px 0 12px">Give only an arrive-by date to leave as late as possible and still arrive on time. With neither, you leave tomorrow.</p>
     <div class="pr"><div class="pf"><label for="pqMin">Least driving a day <small>hours</small></label><input type="number" id="pqMin" min="0" max="16" step="0.5" placeholder="2" inputmode="decimal"></div><div class="pf"><label for="pqMax">Most driving a day <small>hours</small></label><input type="number" id="pqMax" min="0.5" max="16" step="0.5" placeholder="8" inputmode="decimal"></div></div>
     <div class="pf"><label for="pqStops">Number of stops <small>overnight, charging and breaks</small></label><input type="number" id="pqStops" min="0" max="40" step="1" placeholder="Choose for me" inputmode="numeric"></div>
@@ -436,6 +440,11 @@ $('#itin').addEventListener('click',e=>{const b=e.target.closest('[data-pick],[d
   if(d.up||d.down){const i=+(d.up??d.down),j=d.up!=null?i-1:i+1;[S.stops[i],S.stops[j]]=[S.stops[j],S.stops[i]];R=[];
     if(S.legs[0].mode!=='depart'){S.legs[0].mode='depart'}save();renderItin();plan()}});
 
+/* phones pause pages when the screen locks or you switch apps, and connections drop: fetch any missing weather again */
+let wxRetryT=0;
+function retryMissingWx(){if(document.hidden||!navigator.onLine)return;const miss=R.flatMap(r=>r&&r.samples?r.samples:[]).filter(p=>p.miss&&!p.nous&&!p.nost);
+  if(!miss.length&&!WXERR)return;clearTimeout(wxRetryT);WXERR=null;CLIMERR=null;miss.forEach(p=>delete C.wxT[p.k]);plan()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(retryMissingWx,600)});addEventListener('online',()=>setTimeout(retryMissingWx,1500));
 let chT;function changed(){save();clearTimeout(chT);chT=setTimeout(async()=>{compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
   const all=R.flatMap(r=>r&&r.samples?r.samples:[]);let more=false;
   if(all.some(p=>p.eta<=fcEnd()&&!wxFresh(p.k))){WXERR=await fetchWx(all);more=true;compute()}
@@ -459,7 +468,8 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     compute();renderItin();drawMap();
     const wzP=fetchWZ(seq).then(()=>{if(seq!==planSeq)return;R.forEach((r,i)=>r&&renderLeg(i));drawMap()}).catch(()=>{});
     status('Getting forecasts…',true);
-    WXERR=await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]));
+    {let pt=0;const prog=()=>{if(pt)return;pt=setTimeout(()=>{pt=0;if(seq!==planSeq)return;compute();R.forEach((r,i)=>r&&renderLeg(i))},1200)};  // show each leg's weather as it arrives
+     WXERR=await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]),prog);clearTimeout(pt)}
     if(seq!==planSeq)return;compute();if(climNeeded().length){status('Loading the NOAA outlook and past years’ weather for dates beyond the 7-day forecast…',true);await fetchClim()}
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
@@ -469,7 +479,8 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();sevAutoCheck();
     status('Looking for safer routes and times where needed…',true);await findAlts();if(seq!==planSeq)return;
-    status(WXERR||CLIMERR?'Some weather could not be loaded: '+(WXERR||CLIMERR)+'. Legs without weather are marked; try again later.':'Updated '+fmt(Date.now(),null,{hour:'numeric',minute:'2-digit'})+'. Forecasts change; check again close to departure.');
+    if(WXERR&&!plan.retried){plan.retried=true;clearTimeout(wxRetryT);wxRetryT=setTimeout(retryMissingWx,15000)}else if(!WXERR)plan.retried=false;
+    status(WXERR||CLIMERR?'Some weather could not be loaded: '+(WXERR||CLIMERR)+'. Legs without weather are marked; RoadSight will try again'+(plan.retried&&WXERR?' in a moment':'')+', or use Try again.':'Updated '+fmt(Date.now(),null,{hour:'numeric',minute:'2-digit'})+'. Forecasts change; check again close to departure.');
   }catch(e){status('Something went wrong: '+e.message+'. Check your connection and try again.');}}
 
 /* ---------- forecast, days 1-7: US National Weather Service (api.weather.gov), raw gridpoint data ----------
@@ -481,7 +492,7 @@ async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter
    (browsers send their own, which NWS accepts), so RoadSight relies on the browser's. */
 const NWS='https://api.weather.gov',FC_DAYS=7,fcEnd=()=>Date.now()+FC_DAYS*864e5,WX_TTL=36e5;C.wxT={};
 const wxFresh=k=>C.wx[k]&&Date.now()-(C.wxT[k]||0)<WX_TTL;
-async function nwsGet(url,tries=3){for(let a=0;;a++){try{return await getJSON(url,{headers:{Accept:'application/geo+json'}},25000)}
+async function nwsGet(url,tries=3){for(let a=0;;a++){try{return await getJSON(url,{headers:{Accept:'application/geo+json'}},35000)}
   catch(e){if(a+1>=tries||e.status===404||e.status===400)throw e;await sleep(900*(a+1)*(a+1))}}}
 C.grid=store.get('rt.grid',{});Object.assign(C.zone,store.get('rt.zone',{}));Object.assign(C.office,store.get('rt.office',{}));let gridSaveT=0;const GRIDP={};
 const saveGrid=()=>{clearTimeout(gridSaveT);gridSaveT=setTimeout(()=>{const ks=Object.keys(C.grid);if(ks.length>4000)ks.slice(0,ks.length-4000).forEach(k=>delete C.grid[k]);store.set('rt.grid',C.grid)},400)};
@@ -520,16 +531,18 @@ function gridHourly(P,lat,lon){const L={};['temperature','probabilityOfPrecipita
     H.is_day.push(t*36e5+18e5>=s.rise&&t*36e5+18e5<s.set?1:0);H.poss.push(w.poss.length?w.poss:null)}
   return H}
 const GP={},GPP={};let gpStore=store.get('rt.gp',{});
-let gpSaveT=0;const gpSave=()=>{clearTimeout(gpSaveT);gpSaveT=setTimeout(()=>{const keep={};Object.entries(gpStore).filter(([,x])=>Date.now()-x.t<WX_TTL).slice(-150).forEach(([k,x])=>keep[k]=x);gpStore=keep;store.set('rt.gp',gpStore)},600)};
+let gpSaveT=0;const gpWrite=()=>{const keep={};Object.entries(gpStore).filter(([,x])=>Date.now()-x.t<WX_TTL).slice(-150).forEach(([k,x])=>keep[k]=x);gpStore=keep;store.set('rt.gp',gpStore)},gpSave=()=>{clearTimeout(gpSaveT);gpSaveT=setTimeout(gpWrite,3000)};
+/* write pending caches right away if the page is hidden or closed (phones may never come back to finish the timer) */
+addEventListener('pagehide',()=>{if(gpSaveT){clearTimeout(gpSaveT);gpSaveT=0;gpWrite()}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&gpSaveT){clearTimeout(gpSaveT);gpSaveT=0;gpWrite()}});
 async function nwsGrid(g,lat,lon){const c=GP[g]||gpStore[g];if(c&&Date.now()-c.t<WX_TTL){delete gpStore[g];gpStore[g]=c;gpSave();return GP[g]=c}if(GPP[g])return GPP[g];
   return GPP[g]=(async()=>{try{const j=await nwsGet(`${NWS}/gridpoints/${g}`);const d=gridHourly(j.properties||{},lat,lon);if(!d.time.length)throw new Error('the forecast for this area was empty');
       const o=GP[g]={t:Date.now(),d};delete gpStore[g];gpStore[g]=o;gpSave();return o}
     finally{delete GPP[g]}})()}
-async function fetchWx(samples){const pts=[];samples.forEach(p=>{if(p.eta<=fcEnd()&&!wxFresh(p.k)&&!pts.some(q=>q.k===p.k))pts.push(p)});if(!pts.length)return null;
+async function fetchWx(samples,onProgress){const pts=[];samples.forEach(p=>{if(p.eta<=fcEnd()&&!wxFresh(p.k)&&!pts.some(q=>q.k===p.k))pts.push(p)});if(!pts.length)return null;
   let err=null;await pool(pts,6,async p=>{const [la,lo]=p.k.split(',').map(Number),g=await nwsPoint(la,lo);
     if(g===0){C.wx[p.k]={none:true};C.wxT[p.k]=Date.now();return}
     if(!g){err=err||new Error('the location lookup failed');return}
-    try{const G=await nwsGrid(g.g,la,lo);C.wx[p.k]={timezone:g.tz,hourly:G.d};C.wxT[p.k]=G.t}catch(e){err=err||e}});
+    try{const G=await nwsGrid(g.g,la,lo);C.wx[p.k]={timezone:g.tz,hourly:G.d};C.wxT[p.k]=G.t;if(onProgress)onProgress()}catch(e){err=err||e}});
   return err?wxErrText(err):null}
 /* time zone for a stop when the place search didn't give one: from NWS, else a rough guess from longitude */
 const guessTz=lon=>{const o=Math.round(-lon/15);return o===0?'UTC':`Etc/GMT${o>0?'+':''}${o}`};
@@ -1227,7 +1240,7 @@ var effCtl=null;
 function effInit(){const C7=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl effctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
     d.addEventListener('click',e=>{if(!e.target.closest('button.tgb'))return;e.stopPropagation();fxOn=!fxOn;store.set('rt.fx',fxOn);renderLegend();fxKick();syncWzLayer();renderEffCtl()});return d}});
   effCtl=new C7().addTo(map);layersCtl.getContainer().after(effCtl.getContainer());renderEffCtl()}
-function renderEffCtl(){if(!effCtl)return;effCtl.getContainer().innerHTML=`<button class="tgb" aria-pressed="${fxOn}"><span class="tg"></span>Weather &amp; road effects</button><div class="crkey"><small>${fxOn?'Animated weather, construction cones and reported incidents along the route.':'Hidden: animated weather, construction cones and reported incidents.'}</small></div>`;renderLayersBtn()}
+function renderEffCtl(){if(!effCtl)return;effCtl.getContainer().innerHTML=`<button class="tgb" aria-pressed="${fxOn}"><span class="tg"></span>Weather &amp; road effects</button><div class="crkey"><small>${fxOn?'Animated weather, construction cones and reported incidents along the route.':'Hidden: animated weather, construction cones and reported incidents.'}</small>${fxOn&&fxKeyHTML?`<div class="effkey">${fxKeyHTML}</div>`:''}</div>`;renderLayersBtn()}
 function renderLayersBtn(){if(!layersCtl)return;const n=[fxOn,sevOn,crimeOn,scOn,svcOn].filter(Boolean).length,o=$('#mapwrap').classList.contains('layers-open'),al=R.some(r=>r&&r.samples&&legSevere(r).length);
   layersCtl.getContainer().innerHTML=`<button class="layersbtn" aria-expanded="${o}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8.5 12 14l10-5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m2 13 10 5.5L22 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>${o?'Close':'Layers'}${n&&!o?`<span class="n">${n} on</span>`:''}${al&&!o?'<span class="al" title="A severe weather alert covers part of your route">Alert on route</span>':''}</button>`}
 function renderCrimeCtl(msg){renderLayersBtn();if(!crimeCtl)return;const d=crimeCtl.getContainer();
@@ -1531,13 +1544,15 @@ function buildFx(){FX=[];if(!map)return;
       const st=Math.max(1,Math.ceil((b-a)/18)),ll=[];for(let j=a;j<b;j+=st)ll.push(L.latLng(r.coords[j][1],r.coords[j][0]));ll.push(L.latLng(r.coords[b][1],r.coords[b][0]));
       FX.push({ll,f,id:FX.length+1})})});
   renderLegend();fxKick()}
+var fxKeyHTML='';
 function renderLegend(){let el=$('#fxkey');if(!el){el=document.createElement('div');el.id='fxkey';$('#mapwrap').appendChild(el);
     el.addEventListener('click',e=>{if(e.target.closest('.fxh b'))el.classList.toggle('open')})}
   const has=k=>FX.some(x=>x.f[k]);const items=[['rain','Rain',FX.some(x=>x.f.rain&&!x.f.bolt)],['bolt','Thunderstorms',has('bolt')],['snow','Snow',has('snow')],['sleet','Sleet / freezing rain',has('sleet')],['ice','Icy road',has('ice')],['fog','Fog',has('fog')],['wind','Strong wind',has('wind')],['heat','Extreme heat',has('heat')]].filter(x=>x[2]);
   const inc=R.some(r=>r&&r.rk&&legIncidents(r).some(x=>!ttWork(x))),wk=R.some(r=>r&&r.rk&&legWork(r).length),hist=FX.some(x=>x.f.hist);
   el.hidden=!fxOn||(!items.length&&!inc&&!wk);
+  fxKeyHTML=items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')+(wk?`<span class="fxi"><span class="swc">${CONE_SVG('works')}</span>Construction</span>`:'');
   el.innerHTML=`<div class="fxh"><b>On the road when you pass</b></div>`+
-    items.map(([k,t])=>`<span class="fxi"><i class="sw ${k}"></i>${t}</span>`).join('')+(inc?'<span class="fxi"><i class="sw incs"></i>Reported incidents</span>':'')+(wk?`<span class="fxi"><span class="swc">${CONE_SVG('works')}</span>Construction</span>`:'')+(hist?'<small class="fxh2">Some stretches show typical conditions from past years, not a forecast.</small>':'')}
+    fxKeyHTML+(hist?'<small class="fxh2">Some stretches show typical conditions from past years, not a forecast.</small>':'');renderEffCtl()}
 function fxKick(){if(!fxRaf&&fxCv)fxRaf=requestAnimationFrame(fxFrame)}
 function fxInit(){const pane=map.createPane('fx');pane.style.zIndex=450;pane.style.pointerEvents='none';
   fxCv=L.DomUtil.create('canvas','',pane);fxCtx=fxCv.getContext('2d');
@@ -1925,7 +1940,7 @@ function openPlanner(){const f=$('#planForm'),last=S.plan?.q,a=S.stops[0],b=S.st
   if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqEV').checked=!!last.ev;$('#pqPets').checked=!!last.pets;
     $('#pqWx').checked=!!last.avoidWx;$('#pqDark').checked=!!last.avoidDark;$('#pqCrime').checked=!!last.avoidCrime}
   $('#pqRangeU').textContent=units==='imperial'?'miles':'km';$('#pqRange').placeholder=units==='imperial'?'250':'400';$('#pqRangeW').hidden=!$('#pqEV').checked;
-  $('#pqErr').textContent='';f.hidden=false;$('#pqOut').hidden=true;$('#planDlg').showModal()}
+  $('#pqErr').textContent='';f.hidden=false;$('#pqOut').hidden=true;pqClr();$('#planDlg').showModal()}
 function readQ(){const num=id=>{const v=$('#'+id).value.trim();return v===''?null:+v};const errs=[];
   const o=pqPlace.pqO,d=pqPlace.pqD;if(!o)errs.push($('#pqO').value.trim()?'Pick your origin from the suggestions.':'Enter an origin.');if(!d)errs.push($('#pqD').value.trim()?'Pick your destination from the suggestions.':'Enter a destination.');
   ['pqMin','pqMax','pqStops','pqRange'].forEach(id=>{const v=num(id);if(v!=null&&(!isFinite(v)||v<0))errs.push('Numbers can’t be negative.')});
@@ -1994,6 +2009,10 @@ pqAuto('pqO');pqAuto('pqD');
 $('#planBtn').addEventListener('click',openPlanner);
 $('#pqGo').addEventListener('click',goPlanner);
 $('#pqEV').addEventListener('change',()=>{$('#pqRangeW').hidden=!$('#pqEV').checked});
+/* Clear buttons for the planner's dates (many phones' date pickers can't be emptied) */
+const pqClr=()=>document.querySelectorAll('#planForm [data-clear]').forEach(b=>b.hidden=!$('#'+b.dataset.clear).value);
+['pqL','pqA'].forEach(id=>['input','change'].forEach(ev=>$('#'+id).addEventListener(ev,pqClr)));
+$('#planForm').addEventListener('click',e=>{const b=e.target.closest('[data-clear]');if(!b)return;e.preventDefault();const i=$('#'+b.dataset.clear);i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));pqClr();i.focus()});
 $('#pqOut').addEventListener('click',e=>{const b=e.target.closest('[data-pq]');if(!b)return;if(b.dataset.pq==='back'){planSeq2++;$('#pqOut').hidden=true;$('#planForm').hidden=false}else if(b.dataset.pq==='use')usePlan();else if(b.dataset.pq==='pick')pickRoute(+b.dataset.alt)});
 $('#pqOut').addEventListener('change',e=>{if(e.target.name==='pqRoute')pickRoute(+e.target.value)});
 $('#planDlg').addEventListener('close',()=>{planSeq2++});
