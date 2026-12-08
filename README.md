@@ -40,6 +40,8 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 
 Open `index.html` in any modern browser. There's nothing to install and no account is needed. Your trip and settings are saved in your browser.
 
+While a trip is loading, a small tag on the map lists what is still on its way (weather, weather alerts, construction, wildfires, official sources, place names, safer routes and detours) and shrinks as each one arrives. It disappears once everything has loaded. On computers it sits next to the zoom buttons; on phones it sits in the bottom-left corner of the map in a short form ("Loading weather +3…").
+
 On phones (screens 700 px wide or narrower) the header is compact, the weather & road effects key sits inside the Layers panel to keep the map clear, and the route planner opens full screen with the route comparison shown as cards. Wider screens are unaffected.
 
 Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Traffic data** for live incidents and closures. The key is stored only in your browser.

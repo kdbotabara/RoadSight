@@ -201,6 +201,9 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
 #map .crctl{display:none}
 #mapwrap.layers-open #map .crctl{display:block;width:280px;max-width:none}
 #mapwrap.layers-open .leaflet-top.leaflet-right{max-height:calc(100% - 20px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:6px}
+ #maploading{position:absolute;left:54px;top:10px;z-index:800;display:flex;align-items:flex-start;gap:8px;max-width:min(380px,calc(100% - 230px));background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:6px 12px;font:600 13px/1.35 Overpass,system-ui,sans-serif;box-shadow:0 2px 8px #0003;pointer-events:none}
+#maploading[hidden]{display:none}#maploading .ls{display:none}#maploading .spin{flex:none;margin-top:2px}
+@media(max-width:700px){#maploading{top:auto;left:10px;max-width:calc(55% - 10px);font-size:12px;padding:4px 10px;bottom:10px;white-space:nowrap;align-items:center}#maploading .spin{margin-top:0}#maploading .ll{display:none}#maploading .ls{display:inline;overflow:hidden;text-overflow:ellipsis}}
 .layersbtn{display:flex;align-items:center;gap:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;padding:8px 12px;min-height:44px;font:600 15px/1 Overpass,system-ui,sans-serif}
 .layersbtn svg{flex:none}.layersbtn .n{background:var(--sign);color:var(--signink);border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
 .layersbtn .al{background:#c81414;color:#fff;border-radius:9px;padding:2px 7px;font-size:12px;font-weight:800}
@@ -451,44 +454,54 @@ function retryMissingWx(){if(document.hidden||!navigator.onLine)return;const mis
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(retryMissingWx,600)});addEventListener('online',()=>setTimeout(retryMissingWx,1500));
 let chT;function changed(){save();clearTimeout(chT);chT=setTimeout(async()=>{compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
   const all=R.flatMap(r=>r&&r.samples?r.samples:[]);let more=false;
-  if(all.some(p=>p.eta<=fcEnd()&&!wxFresh(p.k))){WXERR=await fetchWx(all);more=true;compute()}
-  if(climNeeded().length){await fetchClim();more=true}
+  if(all.some(p=>p.eta<=fcEnd()&&!wxFresh(p.k))){WXERR=await track(planSeq,'wx','weather',fetchWx(all));more=true;compute()}
+  if(climNeeded().length){await track(planSeq,'cl','outlook and past years',fetchClim());more=true}
   if(more){compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap()}sevAutoCheck();findAltsSoon()},250)}
 
 /* ---------- planning ---------- */
 let planSeq=0;
 const status=(t,busy)=>{const e=$('#status');e.classList.toggle('busy',!!busy);e.textContent=t};
-async function plan(){const seq=++planSeq;const st=S.stops;const ready=st.filter(s=>s.lat!=null);
+/* ---------- map loading tag: what is still on its way, gone when everything has arrived ---------- */
+const LOADING=new Map();  // key -> label, for the current plan
+function loadSet(key,label){if(label)LOADING.set(key,label);else LOADING.delete(key);renderLoading()}
+function track(seq,key,label,pr){if(seq!==planSeq)return pr;loadSet(key,label);return Promise.resolve(pr).finally(()=>{if(seq===planSeq)loadSet(key,null)})}
+function renderLoading(){const w=$('#mapwrap');if(!w)return;let el=$('#maploading');
+  if(!el){el=document.createElement('div');el.id='maploading';el.setAttribute('role','status');el.setAttribute('aria-live','polite');w.appendChild(el)}
+  const ORD=['weather','route','outlook and past years','weather alerts','construction','wildfires','traffic','official sources','place names'],rk=x=>{const i=ORD.indexOf(x);return i<0?99:i};
+  const L=[...new Set(LOADING.values())].sort((x,y)=>rk(x)-rk(y)),list=L.length<3?L.join(' and '):L.slice(0,-1).join(', ')+' and '+L[L.length-1];
+  el.hidden=!L.length;el.innerHTML=L.length?`<span class="spin" aria-hidden="true"></span><span class="ll">Loading ${esc(list)}…</span><span class="ls">Loading ${esc(L[0])}${L.length>1?` +${L.length-1}`:''}…</span>`:'';el.title=L.length?'Still loading: '+list:''}
+async function plan(){const seq=++planSeq;LOADING.clear();renderLoading();const st=S.stops;const ready=st.filter(s=>s.lat!=null);
   drawMap();if(ready.length<2){status('Pick an origin and a destination to start.');return}
   try{
     status('Finding time zones…',true);
     const need=st.filter(s=>s.lat!=null&&!s.tz);
     if(need.length){await pool(need,3,async s=>{const g=await nwsPoint(s.lat,s.lon);s.tz=g?.tz||guessTz(s.lon);C.tz[key(s)]=s.tz});save()}
     if(seq!==planSeq)return;
-    status('Routing…',true);
+    status('Routing…',true);loadSet('route','route');
     await pool(S.legs.map((_,i)=>i),3,async i=>{const a=st[i],b=st[i+1];if(a.lat==null||b.lat==null)return;const v=legVia(i),k=routeKey(a,b,v);if(C.route[k])return;
       C.route[k]=(await osrm(v?[a,v,b]:[a,b])).routes[0]}).catch(()=>{});
-    if(seq!==planSeq)return;
+    if(seq!==planSeq)return;loadSet('route',null);
     compute();renderItin();drawMap();
     // everything that doesn't need the forecast starts now, alongside it, and shows as soon as it arrives
     let rrT=0;const rr=()=>{if(rrT)return;rrT=setTimeout(()=>{rrT=0;if(seq!==planSeq)return;R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap()},700)};
-    const wzP=fetchWZ(seq,rr).then(rr).catch(()=>{});
-    const side=[fetchAlerts(seq).then(rr),fetchFires().then(rr),fetchAgencies(rr).then(rr),fetchTraffic(seq).then(rr),fetchSevere().then(()=>sevPrepare()).then(rr)].map(x=>x.catch(()=>{}));
-    fetchNames(seq,rr).then(rr).catch(()=>{});   // town names are labels only: nothing waits for them
+    const wzP=track(seq,'wz','construction',fetchWZ(seq,rr).then(rr)).catch(()=>{});
+    const side=[track(seq,'al','weather alerts',fetchAlerts(seq).then(rr)),track(seq,'fi','wildfires',fetchFires().then(rr)),track(seq,'ag','official sources',fetchAgencies(rr).then(rr)),
+      track(seq,'tt',tomKey?'traffic':null,fetchTraffic(seq).then(rr)),track(seq,'sv','weather alerts',fetchSevere().then(()=>sevPrepare()).then(rr))].map(x=>x.catch(()=>{}));
+    track(seq,'nm','place names',fetchNames(seq,rr).then(rr)).catch(()=>{});   // town names are labels only: nothing waits for them
     status('Getting forecasts…',true);
     {let pt=0;const prog=()=>{if(pt)return;pt=setTimeout(()=>{pt=0;if(seq!==planSeq)return;compute();R.forEach((r,i)=>r&&renderLeg(i))},1200)};  // show each leg's weather as it arrives
-     WXERR=await fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]),prog);clearTimeout(pt)}
-    if(seq!==planSeq)return;compute();if(climNeeded().length){status('Loading the NOAA outlook and past years’ weather for dates beyond the 7-day forecast…',true);await fetchClim()}
+     WXERR=await track(seq,'wx','weather',fetchWx(R.flatMap(r=>r&&r.samples?r.samples:[]),prog));clearTimeout(pt)}
+    if(seq!==planSeq)return;compute();if(climNeeded().length){status('Loading the NOAA outlook and past years’ weather for dates beyond the 7-day forecast…',true);await track(seq,'cl','outlook and past years',fetchClim())}
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();
     status('Checking weather alerts, construction and fires…',true);
-    await Promise.all([...side,wzP]);await fetchWZ(seq);
+    await Promise.all([...side,wzP]);await track(seq,'wz','construction',fetchWZ(seq));
     if(seq!==planSeq)return;
     compute();R.forEach((r,i)=>r&&renderLeg(i));renderTrip();drawMap();sevAutoCheck();
-    status('Looking for safer routes and times where needed…',true);await findAlts();if(seq!==planSeq)return;
+    status('Looking for safer routes and times where needed…',true);await track(seq,'alt','safer routes and detours',findAlts());if(seq!==planSeq)return;
     if(WXERR&&!plan.retried){plan.retried=true;clearTimeout(wxRetryT);wxRetryT=setTimeout(retryMissingWx,15000)}else if(!WXERR)plan.retried=false;
     status(WXERR||CLIMERR?'Some weather could not be loaded: '+(WXERR||CLIMERR)+'. Legs without weather are marked; RoadSight will try again'+(plan.retried&&WXERR?' in a moment':'')+', or use Try again.':'Updated '+fmt(Date.now(),null,{hour:'numeric',minute:'2-digit'})+'. Forecasts change; check again close to departure.');
-  }catch(e){status('Something went wrong: '+e.message+'. Check your connection and try again.');}}
+  }catch(e){LOADING.clear();renderLoading();status('Something went wrong: '+e.message+'. Check your connection and try again.');}}
 
 /* ---------- forecast, days 1-7: US National Weather Service (api.weather.gov), raw gridpoint data ----------
    Each route point is looked up once (/points: forecast office grid square and time zone; kept in
@@ -644,7 +657,7 @@ function farthest(c,main){let best=null,bd=-1;const step=Math.max(1,Math.floor(c
 function viaLabel(rt,main){const used=new Set((buildRoads(main,[],0)||[]).filter(g=>g.dist>15000).map(g=>g.label));
   const rs=(buildRoads(rt,[],0)||[]).filter(g=>g.isRef&&g.dist>15000&&!used.has(g.label)).sort((x,y)=>y.dist-x.dist).slice(0,2).map(g=>g.label);
   return rs.length?'via '+rs.join(' and '):'on different roads'}
-function findAltsSoon(){clearTimeout(altT);altT=setTimeout(findAlts,900)}
+function findAltsSoon(){clearTimeout(altT);altT=setTimeout(()=>track(planSeq,'alt','safer routes and detours',findAlts()),900)}
 /* ---------- road closures: keep showing them, and offer detours that avoid them ----------
    The router doesn't know about closures, so detours are found like safer routes: the router's own
    alternatives plus routes forced through points 4, 12 and 35 km to either side of the closure. A detour
