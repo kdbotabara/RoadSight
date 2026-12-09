@@ -48,7 +48,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .sw.snow{background:radial-gradient(circle,#fff 1.6px,transparent 2px) 0 0/6px 6px,#9fb3c8}.sw.sleet{background:radial-gradient(circle,#e1f5ff 1.4px,transparent 1.8px) 0 0/6px 6px,#4696c8}
 .sw.ice{background:#78d6ff}.sw.fog{background:#d7dce2;border:1px solid #aab}.sw.wind{background:repeating-linear-gradient(0deg,transparent 0 3px,#465060 3px 4.4px)}
 .sw.heat{background:repeating-linear-gradient(90deg,#f0781e 0 1.5px,transparent 1.5px 4px)}.sw.incs{background:#c0261b;border-radius:50%;width:12px}
-.inc{width:26px;height:26px;filter:drop-shadow(0 1px 2px #0006)}.inc svg{width:100%;height:100%;display:block}
+.inc{width:26px;height:26px}.inc.cone,.inc.closed,.inc.jam{border-radius:50%;box-shadow:0 1px 3px #0006}.inc svg{width:100%;height:100%;display:block}
 @media(prefers-reduced-motion:no-preference){.inc.pulse::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #c0261b;animation:pl 1.6s ease-out infinite}@keyframes pl{to{transform:scale(1.8);opacity:0}}}
 .inc{position:relative}
 .svm.one{padding:1px;border-radius:50%}.svm.pg.clu{padding-right:1px}.svm.pg.clu b{top:-7px;right:-9px}.svm.clu{position:relative;padding-right:14px}.svm.clu b{position:absolute;top:-8px;right:-8px;min-width:18px;padding:0 4px;border-radius:9px;background:#1f5f99;color:#fff;border:1.5px solid #fff;font:700 11px/15px Overpass,system-ui,sans-serif;text-align:center;box-shadow:0 1px 2px #0005}
@@ -62,7 +62,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .crr{display:flex;align-items:center;gap:8px}.crr i{width:22px;height:12px;border-radius:2px;border:1px solid #0002}.crr i.nd{background:repeating-linear-gradient(45deg,transparent 0 3px,#0002 3px 4px)}
 .scctl .tgb[aria-pressed=true] .tg{background:#e31937!important}.svcctl .tgb[aria-pressed=true] .tg{background:#1f8a4c!important}.svf{display:flex;align-items:center;gap:6px;cursor:pointer}.svf svg{flex:none}.svf .mute{margin-left:auto;font-size:12px}.svf.sub{padding-left:46px;font-size:13px}.svf.sub.off{opacity:.5}.svpet{padding-left:46px;margin-top:0!important}.svm{display:flex;gap:0;padding:2px;background:#fff;border:1px solid #0003;border-radius:13px;box-shadow:0 1px 4px #0004;width:max-content}.svm svg{margin-left:-2px}.svm svg:first-child{margin-left:0}.svm.tr{border:2px solid #5b3c88}.svm.node{border:2px solid #2a2d31;padding:3px;box-shadow:0 2px 6px #0005}.svp p{margin:4px 0;display:flex;gap:6px;align-items:flex-start}.svp p svg{flex:none;margin-top:1px}.scr{display:flex;gap:6px;align-items:center}.scr select{font-size:14px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .crr i.scd{width:12px;height:12px;border-radius:50%;background:#e31937;border:2px solid #fff;box-shadow:0 0 0 1px #0003}.crr i.scd.gy{background:#7a7f87}
-.scm{width:22px;height:28px;filter:drop-shadow(0 1px 2px #0007);position:relative}.scm.clu b{position:absolute;top:-7px;right:-12px;min-width:18px;padding:0 4px;border-radius:9px;background:#e31937;color:#fff;border:1.5px solid #fff;font:700 11px/15px Overpass,system-ui,sans-serif;text-align:center}.scm.clu.gy b{background:#7a7f87}.scm svg{width:100%;height:100%;display:block}
+.scm{width:22px;height:28px;position:relative}.scm.clu b{position:absolute;top:-7px;right:-12px;min-width:18px;padding:0 4px;border-radius:9px;background:#e31937;color:#fff;border:1.5px solid #fff;font:700 11px/15px Overpass,system-ui,sans-serif;text-align:center}.scm.clu.gy b{background:#7a7f87}.scm svg{width:100%;height:100%;display:block}
 .scp p{margin:4px 0}.scp{font:13px/1.4 Overpass,system-ui,sans-serif;min-width:200px}
 .scl ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;max-height:340px;overflow:auto}.scl li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:14px}
 .sct{font-weight:800;white-space:nowrap}.scl small{display:block;color:var(--mute)}
@@ -339,7 +339,11 @@ function zonedToUtc(str,tz){const m=/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/.exec(str||'
   let u=g-tzOffset(g,tz);const o2=tzOffset(u,tz);return g-o2}
 function utcToInput(ms,tz){const d=new Date(ms+(tz?tzOffset(ms,tz):-new Date(ms).getTimezoneOffset()*60000));
   return d.toISOString().slice(0,16)}
-function fmt(ms,tz,opt){try{return new Intl.DateTimeFormat(undefined,{timeZone:tz||undefined,...opt}).format(new Date(ms))}catch{return new Date(ms).toLocaleString()}}
+// creating a date formatter is slow (very slow in some browsers and on older phones), so each kind is made once and reused
+const FMTC=new Map();
+function fmt(ms,tz,opt){const k=(tz||'')+'|'+JSON.stringify(opt||{});let f=FMTC.get(k);
+  if(f===undefined){try{f=new Intl.DateTimeFormat(undefined,{timeZone:tz||undefined,...opt})}catch{f=null}FMTC.set(k,f)}
+  return f?f.format(new Date(ms)):new Date(ms).toLocaleString()}
 const fDT=(ms,tz)=>fmt(ms,tz,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 const fT=(ms,tz)=>fmt(ms,tz,{hour:'numeric',minute:'2-digit'});
 const fD=(ms,tz)=>fmt(ms,tz,{weekday:'short',month:'short',day:'numeric'});
@@ -1469,11 +1473,12 @@ setInterval(async()=>{if(!R.some(r=>r&&r.coords)&&!sevOn)return;await fetchSever
    loaded once when the overlay is first turned on. */
 const SC_RANGES=[3.2,8,16,40];  // km: about 2, 5, 10, 25 miles
 let scOn=store.get('rt.sc',false),scRange=store.get('rt.scr',8),SC=null,scLoading=false,scErr='',scCtl=null,scLayer=null;const SCN={};
-const SC_BOLT=(c)=>`<svg viewBox="0 0 24 30"><path d="M12 29C12 29 2 17.5 2 11a10 10 0 0 1 20 0c0 6.5-10 18-10 18Z" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M13.5 4.5 7.5 12.5h4l-1.2 6.5 6.2-8.2h-4.1z" fill="#fff"/></svg>`;
+const SC_BOLT=(c)=>`<svg viewBox="0 0 24 30"><ellipse cx="12" cy="28.6" rx="4.5" ry="1.4" fill="#0004"/><path d="M12 29C12 29 2 17.5 2 11a10 10 0 0 1 20 0c0 6.5-10 18-10 18Z" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M13.5 4.5 7.5 12.5h4l-1.2 6.5 6.2-8.2h-4.1z" fill="#fff"/></svg>`;
 function scInit(){scLayer=L.layerGroup();const C3=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl scctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
     d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSC(!scOn)});
     d.addEventListener('change',e=>{if(e.target.id==='scr'){scRange=+e.target.value;store.set('rt.scr',scRange);drawSC();R.forEach((r,i)=>r&&renderLeg(i))}});return d}});
-  scCtl=new C3().addTo(map);map.on('zoomend',()=>{if(scOn)drawSC()});renderSCCtl();if(scOn)setSC(true)}
+  scCtl=new C3().addTo(map);map.on('moveend',()=>{if(scOn)scSched()});
+  map.on('popupopen',e=>{if(e.popup._source&&scLayer.hasLayer(e.popup._source))scHold=true});map.on('popupclose',()=>{if(!scHold)return;scHold=false;if(scPend){scPend=false;scSched()}});renderSCCtl();if(scOn)setSC(true)}
 function renderSCCtl(){renderLayersBtn();if(!scCtl)return;const d=scCtl.getContainer(),n=new Set(R.flatMap(r=>r&&r.coords?scNear(r).map(x=>x.s.id):[])).size;
   const lab=km=>units==='imperial'?Math.round(km/1.609)+' mi':Math.round(km)+' km';
   d.innerHTML=`<button class="tgb" aria-pressed="${scOn}"><span class="tg"></span>Tesla Superchargers</button>`+(scOn?`<div class="crkey">${scLoading?'<p>Loading Supercharger sites…</p>':scErr?`<p>${esc(scErr)}</p>`:
@@ -1537,6 +1542,8 @@ function svcInit(){svcLayer=L.layerGroup();const C4=L.Control.extend({options:{p
     d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSvc(!svcOn);else if(e.target.closest('[data-svcretry]')){svcRetry();drawSvc()}});
     d.addEventListener('change',e=>{const k=e.target.dataset.svc;if(k){svcCats[k]=e.target.checked?1:0;store.set('rt.svcc',svcCats);drawSvc()}});return d}});
   svcCtl=new C4().addTo(map);map.on('moveend',()=>{if(svcOn)svcSched()});
+  // the icons step aside while the map zooms (as the weather effects do) and come back regrouped when it stops
+  map.on('zoomstart',()=>{if(svcOn&&map.hasLayer(svcLayer)){clearTimeout(svcT);map.removeLayer(svcLayer)}});
   map.on('popupopen',e=>{if(e.popup._source&&svcLayer.hasLayer(e.popup._source))svcHold=true});
   map.on('popupclose',()=>{if(!svcHold)return;svcHold=false;if(svcPend){svcPend=false;svcSched()}});renderSvcCtl();if(svcOn)setSvc(true)}
 /* forget failed or partly failed legs so they load again */
@@ -1565,12 +1572,17 @@ function drawSvcNodes(){const n=S.stops.length;let shown=0;
       `<p class="mute">Zoom in to see every exit along the way.</p></div>`;
     const w=kinds.length*16+8;
     L.marker([st.lat,st.lon],{icon:L.divIcon({className:'',html:`<div class="svm node${kinds.includes('truck')?' tr':''}">${kinds.map(k=>svcIcon(k,18)).join('')}</div>`,iconSize:[w,24],iconAnchor:[-16,30]}),zIndexOffset:-150})
-      .bindTooltip(`Near stop ${j}: ${sum}`).bindPopup(pop).addTo(svcLayer)}
+      .bindTooltip(`Near stop ${j}: ${sum}`).bindPopup(pop).addTo(svcNodesG||svcLayer)}
   return shown}
 /* redraws are coalesced: zooming, panning and newly loaded places ask for one, and at most one runs per frame */
-// while one of its popups is open (opening one can nudge the map), redraws wait, so the popup isn't swept away
-let svcRaf=0,svcHold=false,svcPend=false;function svcSched(){if(svcHold){svcPend=true;return}if(svcRaf)return;svcRaf=requestAnimationFrame(()=>{svcRaf=0;if(svcOn)drawSvc()})}
-function drawSvc(){if(!map||!svcLayer)return;svcHold=false;svcPend=false;svcLayer.clearLayers();if(!svcOn){map.removeLayer(svcLayer);renderSvcCtl();return}
+// redraws wait until the map has stopped moving (scrolling or pinching through several zoom levels redraws once, at the end),
+// and while one of the layer's popups is open (opening one can nudge the map), so the popup isn't swept away
+let svcT=0,svcHold=false,svcPend=false;function svcSched(){if(svcHold){svcPend=true;return}clearTimeout(svcT);svcT=setTimeout(()=>{if(svcOn)drawSvc()},120)}
+// markers are kept between redraws when they haven't changed (panning mostly moves the same ones)
+let svcMk=new Map(),svcNodesG=null;
+function drawSvc(){if(!map||!svcLayer)return;svcHold=false;svcPend=false;clearTimeout(svcT);
+  if(!svcOn){svcLayer.clearLayers();svcMk.clear();svcNodesG=null;map.removeLayer(svcLayer);renderSvcCtl();return}
+  if(!svcNodesG)svcNodesG=L.layerGroup().addTo(svcLayer);svcNodesG.clearLayers();const next=new Map();
   const Z=map.getZoom(),overview=Z<SVC_DETAIL_Z,close=Z>=SVC_PLACE_Z,psz=Z>=14?20:16,seen=new Set(),cand=[];
   R.forEach(r=>{if(r&&r.rk&&r.coords&&!C.svc[r.rk])fetchSvc(r)});
   // zoomed in, only what's on screen (with a margin) is grouped and drawn; zoomed out the whole trip is on screen anyway
@@ -1637,7 +1649,10 @@ function drawSvc(){if(!map||!svcLayer)return;svcHold=false;svcPend=false;svcLaye
     const at=r.m.reduce((b,c)=>{const d=Math.hypot(c.pt.x-mx,c.pt.y-my)-c.score*.5,e=Math.hypot(b.pt.x-mx,b.pt.y-my)-b.score*.5;return d<e?c:b});
     const k=cl.find(q=>Math.abs(q.pt.x-at.pt.x)<RX&&Math.abs(q.pt.y-at.pt.y)<RY);if(k)k.m.push(...r.m);else cl.push({pt:at.pt,dy:at.dy,m:[at,...r.m.filter(c=>c!==at)]})});
   }
-  cl.forEach(q=>{const dn=q.dy;if(q.m.length===1)return q.m[0].mk(dn);
+  const mode=(close?'p'+psz:overview?'o':'e')+(close&&Z>=15?'L':''),idOf=c=>c.g.lat.toFixed(5)+','+c.g.lon.toFixed(5)+c.its[0].k+c.its.length;
+  cl.forEach(q=>{const dn=q.dy,key=mode+'|'+(dn||0)+'|'+q.m.map(idOf).join(';');
+    if(svcMk.has(key)){next.set(key,svcMk.get(key));svcMk.delete(key);return}
+    if(q.m.length===1)return next.set(key,q.m[0].mk(dn));
     const n=q.m.length,its=q.m.flatMap(c=>c.its),kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>order(a)-order(b));
     const lat=q.m[0].g.lat,lon=q.m[0].g.lon,bb=L.latLngBounds(q.m.map(c=>[c.g.lat,c.g.lon]));
     const cnt=k=>its.filter(x=>x.k===k).length;
@@ -1647,7 +1662,8 @@ function drawSvc(){if(!map||!svcLayer)return;svcHold=false;svcPend=false;svcLaye
       .bindTooltip(()=>close?`<b>${n} places here</b> (click to ${map.getZoom()>=15?'list them':'zoom in'})<br>${q.m.slice(0,5).map(c=>`${esc(c.nm)} <span class="mute">(${esc(SVC_IC[c.its[0].k][2].toLowerCase())})</span>`).join('<br>')}${n>5?`<br>and ${n-5} more`:''}`:`<b>${n} exits and stops</b> (click to zoom in)<br>${kinds.map(k=>`${SVC_IC[k][2]} (${cnt(k)})`).join(' · ')}`).addTo(svcLayer);
     // very close in, places that still share a spot (same building or plaza) list themselves, each with directions
     if(close&&Z>=15)mm.bindPopup(()=>`<div class="svp"><b>${n} places here</b>`+q.m.map(c=>`<p>${svcIcon(c.its[0].k,16)}<span><b>${esc(c.nm)}</b><br><span class="mute">${esc(SVC_IC[c.its[0].k][2])} · ${esc(c.when())}</span> · <a href="${c.gq()}" target="_blank" rel="noopener">Directions</a></span></p>`).join('')+'</div>');
-    else mm.on('click',()=>zoomToGroup(lat,lon,bb,18))});
+    else mm.on('click',()=>zoomToGroup(lat,lon,bb,18));next.set(key,mm)});
+  svcMk.forEach(m=>svcLayer.removeLayer(m));svcMk=next;
   svcLayer.addTo(map);renderSvcCtl()}
 function routeCum(rk){return cumOf(C.route[rk])}
 function cumOf(rt){if(rt._cum)return rt._cum;const c=rt.coords,cd=[0],ct=[0];
@@ -1662,22 +1678,25 @@ function scNear(r){if(!SC||!scOn||!r.rk||!C.route[r.rk])return[];const ck=r.rk+'
       if(d<bd){bd=d;bk=k;bq=q}}
     if(bd<=scRange){const km=cd[bk-1]+(cd[bk]-cd[bk-1])*bq,t=ct[bk-1]+(ct[bk]-ct[bk-1])*bq;out.push({s,off:bd,km,t})}}
   return SCN[ck]=out.sort((x,y)=>x.km-y.km)}
-function drawSC(){if(!map||!scLayer)return;scLayer.clearLayers();if(!scOn||!SC){map.removeLayer(scLayer);renderSCCtl();return}
-  const seen={},all=[];R.forEach((r,i)=>{if(!r||!r.coords)return;scNear(r).forEach(x=>{if(seen[x.s.id])return;seen[x.s.id]=1;const s=x.s,tz=S.stops[i].tz;
+let scRaf=0,scHold=false,scPend=false;function scSched(){if(scHold){scPend=true;return}if(scRaf)return;scRaf=requestAnimationFrame(()=>{scRaf=0;if(scOn)drawSC()})}
+function drawSC(){if(!map||!scLayer)return;scHold=false;scPend=false;scLayer.clearLayers();if(!scOn||!SC){map.removeLayer(scLayer);renderSCCtl();return}
+  // zoomed in, only chargers on screen (with a margin); tooltip and popup text are built when opened
+  const vb=map.getZoom()>=SVC_DETAIL_Z?map.getBounds().pad(.3):null;
+  const seen={},all=[];R.forEach((r,i)=>{if(!r||!r.coords)return;scNear(r).forEach(x=>{if(seen[x.s.id])return;seen[x.s.id]=1;const s=x.s,tz=S.stops[i].tz;if(vb&&!vb.contains([s.lat,s.lon]))return;
     const g=`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travel_mode=driving`;
-    const when=`Leg ${i+1}: ${x.km<1.5?'near the start':x.km>r.dist/1000-1.5?'near the end':`about ${fT(r.start+x.t*1000,tz)}, ${U.dist(x.km*1000)} in`}, ${x.off<.5?'right by the route':U.dist(x.off*1000)+' off the route'}`;
+    const when=()=>`Leg ${i+1}: ${x.km<1.5?'near the start':x.km>r.dist/1000-1.5?'near the end':`about ${fT(r.start+x.t*1000,tz)}, ${U.dist(x.km*1000)} in`}, ${x.off<.5?'right by the route':U.dist(x.off*1000)+' off the route'}`;
     all.push({s,g,when,mk:()=>L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="scm${s.st==='CLOSED_TEMP'?' gy':''}">${SC_BOLT(s.st==='CLOSED_TEMP'?'#7a7f87':'#e31937')}</div>`,iconSize:[22,28],iconAnchor:[11,27]}),zIndexOffset:-100})
-      .bindTooltip(`${esc(s.n)}: ${s.stalls} stalls${s.kw?', '+s.kw+' kW':''}`)
-      .bindPopup(`<div class="scp"><b>${esc(s.n)} Supercharger</b>${s.st==='CLOSED_TEMP'?'<p class="err">Temporarily closed</p>':''}
+      .bindTooltip(()=>`${esc(s.n)}: ${s.stalls} stalls${s.kw?', '+s.kw+' kW':''}`)
+      .bindPopup(()=>`<div class="scp"><b>${esc(s.n)} Supercharger</b>${s.st==='CLOSED_TEMP'?'<p class="err">Temporarily closed</p>':''}
         <p>${s.stalls} stalls${s.kw?' · up to '+s.kw+' kW':''}${s.other?' · open to other EVs':''}</p><p class="mute">${esc(s.addr)}${s.fac?'<br>at '+esc(s.fac):''}</p>
-        <p>${when}</p><a href="${g}" target="_blank" rel="noopener">Directions</a></div>`).addTo(scLayer)})})});
+        <p>${when()}</p><a href="${g}" target="_blank" rel="noopener">Directions</a></div>`).addTo(scLayer)})})});
   // chargers that would overlap on screen share one pin with a count, like the cones and services; they split apart as you zoom in
   const cl=[];all.forEach(c=>{const pt=map.latLngToLayerPoint([c.s.lat,c.s.lon]);const k=cl.find(q=>Math.abs(q.pt.x-pt.x)<18&&Math.abs(q.pt.y-pt.y)<22);if(k)k.m.push(c);else cl.push({pt,m:[c]})});
   cl.forEach(q=>{if(q.m.length===1)return q.m[0].mk();const n=q.m.length,bb=L.latLngBounds(q.m.map(c=>[c.s.lat,c.s.lon])),c0=q.m[0].s,open=q.m.filter(c=>c.s.st!=='CLOSED_TEMP').length;
-    const list=q.m.map(c=>`<p><b>${esc(c.s.n)}</b>: ${c.s.stalls} stalls${c.s.kw?', '+c.s.kw+' kW':''}${c.s.st==='CLOSED_TEMP'?' (temporarily closed)':''}<br><span class="mute">${esc(c.when)}</span> · <a href="${c.g}" target="_blank" rel="noopener">Directions</a></p>`).join('');
+    const list=()=>q.m.map(c=>`<p><b>${esc(c.s.n)}</b>: ${c.s.stalls} stalls${c.s.kw?', '+c.s.kw+' kW':''}${c.s.st==='CLOSED_TEMP'?' (temporarily closed)':''}<br><span class="mute">${esc(c.when())}</span> · <a href="${c.g}" target="_blank" rel="noopener">Directions</a></p>`).join('');
     const m=L.marker([c0.lat,c0.lon],{title:`${n} Superchargers: zoom in to see each one`,icon:L.divIcon({className:'',html:`<div class="scm clu${open?'':' gy'}">${SC_BOLT(open?'#e31937':'#7a7f87')}<b>${n}</b></div>`,iconSize:[22,28],iconAnchor:[11,27]}),zIndexOffset:-100})
       .bindTooltip(`<b>${n} Superchargers</b> (click to ${map.getZoom()>=15?'list them':'zoom in'})<br>${q.m.slice(0,4).map(c=>esc(c.s.n)).join('<br>')}${n>4?`<br>and ${n-4} more`:''}`).addTo(scLayer);
-    if(map.getZoom()>=15)m.bindPopup(`<div class="scp"><b>${n} Superchargers here</b>${list}</div>`);
+    if(map.getZoom()>=15)m.bindPopup(()=>`<div class="scp"><b>${n} Superchargers here</b>${list()}</div>`);
     else m.on('click',()=>zoomToGroup(c0.lat,c0.lon,bb,17))});
   scLayer.addTo(map);renderSCCtl()}
 function scLegHTML(r){if(!scOn||!SC)return'';const L0=scNear(r),tz=S.stops[R.indexOf(r)]?.tz,tot=r.dist/1000;
