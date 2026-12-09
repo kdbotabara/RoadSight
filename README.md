@@ -33,6 +33,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
   - Weather & road effects (on by default): animated weather on the road, construction cones and work-zone stripes, and reported incidents, with a key at the bottom of the map. Construction cones close together on screen merge into one cone with a count, which splits apart as you zoom in (click it to zoom there); road closures and severe incidents always keep their own marker, and the work-zone stripes always show.
   - Severe weather alert areas (toggle).
   - Stop markers (A, 1, 2… B): click one to scroll the trip panel to that stop, which is briefly highlighted.
+  - **My location** (the target button under the zoom buttons): a blue dot for where you are, with a circle for how precise the fix is and a direction cone while moving. The map follows you until you drag it; tap the button to recenter, and again to turn it off. Hovering the dot shows how far you are from your route. The browser asks for permission the first time; your location is not saved or sent anywhere.
   - Day markers on multi-day trips ("Day 1", "Day 2"…) where each day's driving starts; click one to zoom to that day.
   - Suggested alternate routes.
   - County violent crime overlay (toggle).

@@ -917,7 +917,8 @@ function gpsRender(){if(!gpsCtl)return;const on=gpsWatch!=null,st=!on?'off':!gps
 function gpsStart(quiet){gpsMsg='';
   if(!('geolocation' in navigator)){gpsMsg='This browser can’t share your location.';gpsRender();return}
   if(!window.isSecureContext){gpsMsg='Location only works when the page is opened over https.';gpsRender();return}
-  gpsFollow=true;gpsFirst=true;store.set('rt.gps',true);
+  // turned on by tapping: center on you and follow; restarted on its own after a reload: just show the dot, leave the trip view alone
+  gpsFollow=!quiet;gpsFirst=!quiet;store.set('rt.gps',true);
   gpsWatch=navigator.geolocation.watchPosition(gpsOnFix,err=>{
     if(err.code===1){gpsMsg=quiet?'':'Location is blocked for this site. Allow it in the browser’s site settings to see where you are.';gpsStop(true)}
     else{gpsMsg=gpsFix?'':'Can’t get your location right now. Still trying…';gpsRender()}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
@@ -938,7 +939,7 @@ function gpsOnFix(pos){const c=pos.coords,ll=[c.latitude,c.longitude],had=!!gpsF
 /* how precise the fix is, and how far you are from the planned route */
 function gpsTip(){const f=gpsFix;if(!f)return'You are here';let best=null;
   R.forEach((r,i)=>{if(!r||!r.coords||!r.rk||!C.route[r.rk])return;const d=routeDist(r,f.lat,f.lon);if(!best||d.off<best.off)best={...d,i}});
-  const acc=f.acc?`within about ${U.dist(Math.max(f.acc,5))}`:'';
+  const a=Math.max(f.acc||0,5),acc=!f.acc?'':a<300?`within about ${units==='imperial'?Math.round(a*3.281/10)*10+' ft':Math.round(a/5)*5+' m'}`:`within about ${U.dist(a)}`;
   const where=!best?'':best.off<.3?`On your route, leg ${best.i+1}, ${U.dist(best.km*1000)} in`:`About ${U.dist(best.off*1000)} from your route (leg ${best.i+1})`;
   return`<b>You are here</b>${acc?`<br><span class="mute">${acc}</span>`:''}${where?`<br>${esc(where)}`:''}`}
 function routeDist(r,lat,lon){const c=r.coords,{cd,ct}=routeCum(r.rk),kx=111.32*Math.cos(lat*Math.PI/180),ky=110.57;let bd=1e9,bk=1,bq=0;
