@@ -30,7 +30,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Wildfires near the route:** current fires within 25 miles, with size, containment and distance, from the National Interagency Fire Center. They are also marked on the map.
 - **Official sources:** the agencies covering each leg, emergency services first. That means each county's sheriff, fire and emergency management, then state patrol and road reports, then National Weather Service forecast offices, with links to their pages and social accounts.
 - **Map overlays** (all in one **Layers** button at the top right of the map, which shows how many are on and flags a severe weather alert on your route):
-  - Weather & road effects (on by default): animated weather on the road, construction cones and work-zone stripes, and reported incidents, with a key at the bottom of the map.
+  - Weather & road effects (on by default): animated weather on the road, construction cones and work-zone stripes, and reported incidents, with a key at the bottom of the map. Construction cones close together on screen merge into one cone with a count, which splits apart as you zoom in (click it to zoom there); road closures and severe incidents always keep their own marker, and the work-zone stripes always show.
   - Severe weather alert areas (toggle).
   - Stop markers (A, 1, 2… B): click one to scroll the trip panel to that stop, which is briefly highlighted.
   - Day markers on multi-day trips ("Day 1", "Day 2"…) where each day's driving starts; click one to zoom to that day.

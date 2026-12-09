@@ -50,7 +50,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .sw.heat{background:repeating-linear-gradient(90deg,#f0781e 0 1.5px,transparent 1.5px 4px)}.sw.incs{background:#c0261b;border-radius:50%;width:12px}
 .inc{width:26px;height:26px;filter:drop-shadow(0 1px 2px #0006)}.inc svg{width:100%;height:100%;display:block}
 @media(prefers-reduced-motion:no-preference){.inc.pulse::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #c0261b;animation:pl 1.6s ease-out infinite}@keyframes pl{to{transform:scale(1.8);opacity:0}}}
-.inc{position:relative}.swc svg{width:16px;height:16px;display:block}
+.inc{position:relative}
+.inc.clu b{position:absolute;top:-7px;right:-10px;min-width:18px;padding:0 4px;border-radius:9px;background:#a34f00;color:#fff;border:1.5px solid #fff;font:700 11px/15px Overpass,system-ui,sans-serif;text-align:center;box-shadow:0 1px 2px #0005}.swc svg{width:16px;height:16px;display:block}
 #map .crctl{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;max-width:250px;font:13px/1.4 Overpass,system-ui,sans-serif}
 .crctl button{display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:8px 12px;min-height:40px;font-weight:600;font-size:14px;width:100%}
 .crctl .tg{width:30px;height:18px;border-radius:9px;background:var(--line);position:relative;flex:none;transition:background .2s}
@@ -1268,7 +1269,7 @@ function useTiles(n){if(tl)map.removeLayer(tl);if(n>=TILES.length)return;let bad
   tl.on('tileload',()=>good++);tl.on('tileerror',()=>{if(++bad>=4&&!good)useTiles(n+1)});}
 function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map unavailable (could not load the map library).';return}
   if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);wzLayer=L.layerGroup();fxInit();sevInit();crimeInit()}
-  layer.clearLayers();wzLayer.clearLayers();syncWzLayer();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
+  layer.clearLayers();wzLayer.clearLayers();wzPts=[];syncWzLayer();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
   R.forEach((r,i)=>{const A=r&&ALT[r.altKey];(A?.routes||[]).forEach((o,k)=>{const on=altShow===i+':'+k;
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#1f8a4c',weight:on?6:4,dashArray:'10 7',opacity:on?1:.85}).bindTooltip(`Safer option for leg ${i+1}: ${esc(o.label)}`,{sticky:true}).addTo(layer)})});
@@ -1284,14 +1285,26 @@ function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map u
       .bindTooltip(`${esc(f.name)} Fire: ${f.acres?Math.round(f.acres).toLocaleString()+' acres, ':''}${f.pct!=null?f.pct+'% contained':'containment unknown'}`).addTo(layer)});
     legWork(r).slice(0,80).forEach(z=>{const tip=`${WZ_KIND[z.kind]}${z.road?' on '+esc(z.road):''}: ${esc(z.desc.slice(0,140))}${z.on?' (in place when you pass)':''}`;
       if(z.c.length>1&&!z.tt){const ll=z.c.map(c=>[c[1],c[0]]);L.polyline(ll,{color:'#f47b00',weight:7,opacity:.9,lineCap:'butt'}).addTo(wzLayer);L.polyline(ll,{color:'#fff',weight:7,dashArray:'6 6',lineCap:'butt'}).bindTooltip(tip,{sticky:true}).addTo(wzLayer)}
-      L.marker([z._c[1],z._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc cone${z.kind==='closed'&&z.on?' pulse':''}">${CONE_SVG(z.kind)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).bindTooltip(tip).addTo(wzLayer)});
+      if(z.kind!=='closed'){wzPts.push({lat:z._c[1],lon:z._c[0],tip,kind:z.kind});return}   // ordinary work zones group together when zoomed out (drawWzClusters)
+      L.marker([z._c[1],z._c[0]],{zIndexOffset:500,icon:L.divIcon({className:'',html:`<div class="inc cone${z.on?' pulse':''}">${CONE_SVG(z.kind)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).bindTooltip(tip).addTo(wzLayer)});
     legIncidents(r).forEach(x=>{if(!x._c||ttWork(x))return;const k=INC_ICON(x.iconCategory);
       L.marker([x._c[1],x._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc ${k}${incSev(x)>=3?' pulse':''}">${INC_SVG[k]}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
        .bindTooltip(`${esc(CAT[x.iconCategory]||'Incident')}${x.roadNumbers?.length?' on '+esc(x.roadNumbers.join(', ')):''}: ${esc(x.events?.map(e=>e.description).join('; ')||'')}`).addTo(wzLayer)})});
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
     L.marker([s.lat,s.lon],{title:`${short(s.name)}: show in the trip panel`,icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).on('click',()=>goToStop(i)).addTo(layer)});
   const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
-  drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();drawSvc()}
+  drawWzClusters();drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();drawSvc()}
+/* ordinary construction cones that would overlap on screen become one cone with a count; they split apart as you zoom in.
+   Closures (red cones, the pulsing ones included) and severe incidents are never grouped. The road stripes stay as they are. */
+let wzPts=[],wzClu=null,wzZoomHooked=false;
+function drawWzClusters(){if(!map||!wzLayer)return;if(!wzZoomHooked){wzZoomHooked=true;map.on('zoomend',drawWzClusters)}
+  if(wzClu)wzLayer.removeLayer(wzClu);wzClu=L.layerGroup().addTo(wzLayer);const R2=44*44,cl=[];
+  wzPts.forEach(p=>{const pt=map.latLngToLayerPoint([p.lat,p.lon]);const c=cl.find(c=>(c.pt.x-pt.x)**2+(c.pt.y-pt.y)**2<R2);if(c)c.m.push(p);else cl.push({pt,m:[p]})});
+  cl.forEach(c=>{if(c.m.length===1){const p=c.m[0];L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:`<div class="inc cone">${CONE_SVG(p.kind)}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).bindTooltip(p.tip).addTo(wzClu);return}
+    const n=c.m.length,lat=c.m.reduce((a,p)=>a+p.lat,0)/n,lon=c.m.reduce((a,p)=>a+p.lon,0)/n,bb=L.latLngBounds(c.m.map(p=>[p.lat,p.lon]));
+    const tip=`<b>${n} construction zones</b> (click to zoom in)<br>${c.m.slice(0,4).map(p=>p.tip.split(':')[0]).join('<br>')}${n>4?`<br>and ${n-4} more`:''}`;
+    L.marker([lat,lon],{title:`${n} construction zones: zoom in to see each one`,icon:L.divIcon({className:'',html:`<div class="inc cone clu">${CONE_SVG('work')}<b>${n}</b></div>`,iconSize:[26,26],iconAnchor:[13,13]})})
+      .bindTooltip(tip).on('click',()=>{const z=map.getZoom(),t=Math.min(map.getBoundsZoom(bb.pad(.3)),map.getMaxZoom());map.flyToBounds(bb.pad(.3),{maxZoom:Math.max(z+2,Math.min(t,16)),duration:.6})}).addTo(wzClu)})}
 const INC_ICON=c=>c===8?'closed':[7,9].includes(c)?'works':[5,11,2,4,10].includes(c)?'wx':c===6?'jam':'acc';
 const INC_SVG={closed:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#c0261b" stroke="#fff" stroke-width="2"/><rect x="6.5" y="10.5" width="13" height="5" rx="1" fill="#fff"/></svg>',
  works:'<svg viewBox="0 0 26 26"><path d="M13 2 25 23H1Z" fill="#f28c00" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 17h9M10.5 12.5h5" stroke="#fff" stroke-width="2"/></svg>',
