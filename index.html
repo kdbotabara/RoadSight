@@ -1294,7 +1294,7 @@ function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map u
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
     L.marker([s.lat,s.lon],{title:`${short(s.name)}: show in the trip panel`,icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).on('click',()=>goToStop(i)).addTo(layer)});
   const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
-  drawWzClusters();drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();drawSvc()}
+  drawWzClusters();drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();if(svcOn)svcSched();else drawSvc()}
 /* ordinary construction cones that would overlap on screen become one cone with a count; they split apart as you zoom in.
    Closures (red cones, the pulsing ones included) and severe incidents are never grouped. The road stripes stay as they are. */
 let wzPts=[],wzClu=null,wzZoomHooked=false;
@@ -1530,13 +1530,15 @@ async function fetchSvc(r){const rk=r.rk,rt=C.route[rk];if(!rt||C.svc[rk]||SVCP[
       try{(await stopsTile(t)).forEach(([lat,lon,kc,name])=>{const k=SVK[kc];if(!k||!near(lon,lat))return;const d=routeDist(r,lat,lon);
           if(d.off>(k==='lodging'?2.6:k==='rest'||k==='plaza'?.8:1.7))return;D.items.push({k,lat,lon,km:d.km,t:d.t,off:d.off,name})})}
       catch(e){D.fails.push(e.status?'answered with an error (HTTP '+e.status+')':'couldn’t be reached')}
-      D.done++;D.groups=svcGroups(rt,[...D.items]);if(svcOn)drawSvc()});
+      D.done++;D.groups=svcGroups(rt,[...D.items]);if(svcOn)svcSched()});
     D.loading=0;if(D.of&&D.fails.length===D.of)D.err=1})().catch(e=>{D.loading=0;D.err=1;D.fails.push(e.status?'answered with an error (HTTP '+e.status+')':'couldn’t be reached')})
-    .finally(()=>{delete SVCP[rk];if(svcOn)drawSvc()})}
+    .finally(()=>{delete SVCP[rk];if(svcOn)svcSched()})}
 function svcInit(){svcLayer=L.layerGroup();const C4=L.Control.extend({options:{position:'topright'},onAdd(){const d=L.DomUtil.create('div','crctl svcctl');L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
     d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSvc(!svcOn);else if(e.target.closest('[data-svcretry]')){svcRetry();drawSvc()}});
     d.addEventListener('change',e=>{const k=e.target.dataset.svc;if(k){svcCats[k]=e.target.checked?1:0;store.set('rt.svcc',svcCats);drawSvc()}});return d}});
-  svcCtl=new C4().addTo(map);map.on('zoomend',()=>{if(svcOn)drawSvc()});renderSvcCtl();if(svcOn)setSvc(true)}
+  svcCtl=new C4().addTo(map);map.on('moveend',()=>{if(svcOn)svcSched()});
+  map.on('popupopen',e=>{if(e.popup._source&&svcLayer.hasLayer(e.popup._source))svcHold=true});
+  map.on('popupclose',()=>{if(!svcHold)return;svcHold=false;if(svcPend){svcPend=false;svcSched()}});renderSvcCtl();if(svcOn)setSvc(true)}
 /* forget failed or partly failed legs so they load again */
 function svcRetry(){Object.keys(C.svc).forEach(k=>{const D=C.svc[k];if(D&&!D.loading&&(D.err||D.fails?.length))delete C.svc[k]})}
 function setSvc(on){svcOn=on;store.set('rt.svc',on);if(on)svcRetry();drawSvc()}
@@ -1565,50 +1567,65 @@ function drawSvcNodes(){const n=S.stops.length;let shown=0;
     L.marker([st.lat,st.lon],{icon:L.divIcon({className:'',html:`<div class="svm node${kinds.includes('truck')?' tr':''}">${kinds.map(k=>svcIcon(k,18)).join('')}</div>`,iconSize:[w,24],iconAnchor:[-16,30]}),zIndexOffset:-150})
       .bindTooltip(`Near stop ${j}: ${sum}`).bindPopup(pop).addTo(svcLayer)}
   return shown}
-function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){map.removeLayer(svcLayer);renderSvcCtl();return}
-  const overview=map.getZoom()<SVC_DETAIL_Z,close=map.getZoom()>=SVC_PLACE_Z,psz=map.getZoom()>=14?20:16,seen=new Set(),cand=[];
+/* redraws are coalesced: zooming, panning and newly loaded places ask for one, and at most one runs per frame */
+// while one of its popups is open (opening one can nudge the map), redraws wait, so the popup isn't swept away
+let svcRaf=0,svcHold=false,svcPend=false;function svcSched(){if(svcHold){svcPend=true;return}if(svcRaf)return;svcRaf=requestAnimationFrame(()=>{svcRaf=0;if(svcOn)drawSvc()})}
+function drawSvc(){if(!map||!svcLayer)return;svcHold=false;svcPend=false;svcLayer.clearLayers();if(!svcOn){map.removeLayer(svcLayer);renderSvcCtl();return}
+  const Z=map.getZoom(),overview=Z<SVC_DETAIL_Z,close=Z>=SVC_PLACE_Z,psz=Z>=14?20:16,seen=new Set(),cand=[];
   R.forEach(r=>{if(r&&r.rk&&r.coords&&!C.svc[r.rk])fetchSvc(r)});
+  // zoomed in, only what's on screen (with a margin) is grouped and drawn; zoomed out the whole trip is on screen anyway
+  const vb=overview?null:map.getBounds().pad(.3),la0=vb?vb.getSouth():-90,la1=vb?vb.getNorth():90,lo0=vb?vb.getWest():-180,lo1=vb?vb.getEast():180;
+  const inView=(lat,lon)=>lat>=la0&&lat<=la1&&lon>=lo0&&lon<=lo1;
   // zoomed out, each stop between legs keeps its summary; exits it already covers aren't repeated in a group
   const nodes=overview?S.stops.slice(1,-1).filter(s=>s.lat!=null):[];if(overview)svcNodes=drawSvcNodes();
   const order=k=>Object.keys(SVC_IC).indexOf(k);
   // one icon per reason to stop: fuel (a truck stop if there is one), food, a place to sleep, a rest area or plaza
   const reasons=kinds=>{const has=k=>kinds.includes(k);return[has('truck')?'truck':has('gas')?'gas':null,has('food')?'food':null,has('lodging')?'lodging':null,has('plaza')?'plaza':has('rest')?'rest':null].filter(Boolean)};
+  const dirs=(lat,lon)=>`https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)},${lon.toFixed(5)}&travel_mode=driving`;
   R.forEach((r,i)=>{if(!r||!r.rk||!r.coords)return;const D=C.svc[r.rk];if(!D)return;const tz=S.stops[i].tz;
     const when=g=>g.km<1.5?'near the start':g.km>r.dist/1000-1.5?'near the end':`about ${fT(r.start+g.t*1000,tz)}, ${U.dist(g.km*1000)} into leg ${i+1}`;
-    // street level: every place on its own, at its exact location
-    if(close){D.groups.forEach(g=>g.items.filter(svcKeep).forEach(x=>{const key=x.lat.toFixed(5)+','+x.lon.toFixed(5)+x.k+(x.name||'');if(seen.has(key))return;seen.add(key);
-      const nm=x.name||SVC_IC[x.k][2],pet=x.k==='lodging'&&PETRX.test(x.name||''),gq=`https://www.google.com/maps/dir/?api=1&destination=${x.lat.toFixed(5)},${x.lon.toFixed(5)}&travel_mode=driving`;
-      const pop=`<div class="svp"><b>${esc(nm)}</b><p>${svcIcon(x.k,16)}<span>${esc(SVC_IC[x.k][2])}${pet?' · pet-friendly chain':''}</span></p><p class="mute">Leg ${i+1}: ${when(x)}${x.off>.4?' · '+U.dist(x.off*1000)+' off the route':''}</p><a href="${gq}" target="_blank" rel="noopener">Directions</a></div>`;
-      cand.push({g:{lat:x.lat,lon:x.lon,km:x.km},leg:i,its:[x],kinds:[x.k],score:x.k==='truck'?3:x.k==='plaza'||x.k==='rest'?2:1,nm,gq,when:when(x),
-        mk:()=>L.marker([x.lat,x.lon],{icon:L.divIcon({className:'',html:`<div class="svm one">${svcIcon(x.k,psz)}</div>`,iconSize:[psz+6,psz+6],iconAnchor:[(psz+6)/2,(psz+6)/2]}),zIndexOffset:-200}).bindTooltip(`${esc(nm)} (${esc(SVC_IC[x.k][2].toLowerCase())})`).bindPopup(pop).addTo(svcLayer)})}));return}
-    D.groups.forEach(g=>{const its=g.items.filter(svcKeep);if(!its.length)return;
+    // close in: every place on its own, at its exact location (tooltip and popup text are built only when opened)
+    if(close){D.groups.forEach(g=>{if(Math.abs(g.lat-(la0+la1)/2)>(la1-la0)/2+.05||Math.abs(g.lon-(lo0+lo1)/2)>(lo1-lo0)/2+.05)return;
+      g.items.forEach(x=>{if(!inView(x.lat,x.lon)||!svcKeep(x))return;const key=x.lat.toFixed(5)+','+x.lon.toFixed(5)+x.k+(x.name||'');if(seen.has(key))return;seen.add(key);
+      const nm=x.name||SVC_IC[x.k][2];
+      cand.push({g:x,leg:i,its:[x],score:x.k==='truck'?3:x.k==='plaza'||x.k==='rest'?2:1,nm,gq:()=>dirs(x.lat,x.lon),when:()=>when(x),
+        mk:()=>L.marker([x.lat,x.lon],{icon:L.divIcon({className:'',html:`<div class="svm one">${svcIcon(x.k,psz)}</div>`,iconSize:[psz+6,psz+6],iconAnchor:[(psz+6)/2,(psz+6)/2]}),zIndexOffset:-200})
+          .bindTooltip(()=>`${esc(nm)} (${esc(SVC_IC[x.k][2].toLowerCase())})`)
+          .bindPopup(()=>`<div class="svp"><b>${esc(nm)}</b><p>${svcIcon(x.k,16)}<span>${esc(SVC_IC[x.k][2])}${x.k==='lodging'&&PETRX.test(x.name||'')?' · pet-friendly chain':''}</span></p><p class="mute">Leg ${i+1}: ${when(x)}${x.off>.4?' · '+U.dist(x.off*1000)+' off the route':''}</p><a href="${dirs(x.lat,x.lon)}" target="_blank" rel="noopener">Directions</a></div>`).addTo(svcLayer)})})});return}
+    D.groups.forEach(g=>{if(!inView(g.lat,g.lon))return;const its=g.items.filter(svcKeep);if(!its.length)return;
       if(nodes.some(st=>hav(st.lat,st.lon,g.lat,g.lon)<=SVC_NODE_KM))return;
       const kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>order(a)-order(b));
       const score=(kinds.includes('truck')?6:0)+(g.solo==='plaza'?5:g.solo==='rest'?4:0)+kinds.length+Math.min(its.length,20)/20;
       const key=g.lat.toFixed(3)+','+g.lon.toFixed(3);if(seen.has(key))return;seen.add(key);
       const by=k=>{const L=its.filter(x=>x.k===k),names=[...new Set(L.map(x=>x.name).filter(Boolean))];return{n:L.length,names}};
-      const gq=`https://www.google.com/maps/dir/?api=1&destination=${g.lat.toFixed(5)},${g.lon.toFixed(5)}&travel_mode=driving`;
-      const sum=kinds.map(k=>{const b=by(k);return`${SVC_IC[k][2]}${b.n>1?' ('+b.n+')':''}`}).join(' · ');
-      const pop=`<div class="svp"><b>${g.solo?esc(its[0].name||SVC_IC[g.solo][2]):'Exit area'}</b><p class="mute">Leg ${i+1}: ${when(g)}${g.off>.4?' · '+U.dist(g.off*1000)+' off the route':''}</p>`+
-        kinds.map(k=>{const b=by(k);return`<p>${svcIcon(k,16)}<span><b>${lodgeLbl(k)}${b.n>1?' ('+b.n+')':''}</b>${b.names.length?': '+esc(b.names.slice(0,5).join(', '))+(b.names.length>5?` and ${b.names.length-5} more`:''):''}</span></p>`}).join('')+
-        `<a href="${gq}" target="_blank" rel="noopener">Directions</a></div>`;
       cand.push({g,leg:i,its,kinds,score,mk:dn=>L.marker([g.lat,g.lon],{icon:L.divIcon({className:'',html:`<div class="svm${kinds.includes('truck')?' tr':''}">${kinds.slice(0,4).map(k=>svcIcon(k,18)).join('')}</div>`,iconSize:[kinds.slice(0,4).length*16+8,24],iconAnchor:[(kinds.slice(0,4).length*16+8)/2,12-(dn||0)]}),zIndexOffset:-200})
-        .bindTooltip(sum).bindPopup(pop).addTo(svcLayer)})})});
+        .bindTooltip(()=>kinds.map(k=>{const b=by(k);return`${SVC_IC[k][2]}${b.n>1?' ('+b.n+')':''}`}).join(' · '))
+        .bindPopup(()=>`<div class="svp"><b>${g.solo?esc(its[0].name||SVC_IC[g.solo][2]):'Exit area'}</b><p class="mute">Leg ${i+1}: ${when(g)}${g.off>.4?' · '+U.dist(g.off*1000)+' off the route':''}</p>`+
+          kinds.map(k=>{const b=by(k);return`<p>${svcIcon(k,16)}<span><b>${lodgeLbl(k)}${b.n>1?' ('+b.n+')':''}</b>${b.names.length?': '+esc(b.names.slice(0,5).join(', '))+(b.names.length>5?` and ${b.names.length-5} more`:''):''}</span></p>`}).join('')+
+          `<a href="${dirs(g.lat,g.lon)}" target="_blank" rel="noopener">Directions</a></div>`).addTo(svcLayer)})})});
   // exits that would overlap on screen become one marker with a count, like the construction cones; they split apart as you zoom in
   // each group sits at its most useful exit, spaced by the markers' width so groups never overlap. One that would sit on the
   // trip's own stop marker is drawn just below it (the stop's summary sits above and to the right)
-  const RX=close?psz+2:overview?68:84,RY=close?psz+2:28,cl=[],n0=S.stops.length,isz=overview?15:18;
+  const RX=overview?68:84,RY=28,cl=[],n0=S.stops.length,isz=overview?15:18;
   // the area each trip stop marker (and, zoomed out, its summary above and to the right) takes up
   const zones=S.stops.map((st,j)=>{if(st.lat==null)return null;const q=map.latLngToLayerPoint([st.lat,st.lon]),sum=overview&&j>0&&j<n0-1;return{q,x0:q.x-26,x1:q.x+(sum?100:26),y0:q.y-(sum?36:22),y1:q.y+22}}).filter(Boolean);
   const place=pt=>{if(close)return pt;let p2=pt;for(let k=0;k<4;k++){const z=zones.find(z=>p2.x>z.x0&&p2.x<z.x1&&p2.y>z.y0&&p2.y<z.y1);if(!z)break;p2={x:p2.x,y:z.y1+8}}return p2};
-  // close in: places whose icons would touch at all share one marker (each marker is a psz+6 square; one pixel to spare)
-  if(close){const D=psz+7;cand.sort((a,b)=>b.score-a.score).forEach(c=>{const pt=map.latLngToLayerPoint([c.g.lat,c.g.lon]);
-      const k=cl.find(q=>Math.abs(q.pt.x-pt.x)<D&&Math.abs(q.pt.y-pt.y)<D);if(k)k.m.push(c);else cl.push({pt,dy:0,m:[c]})});
-    // a group shows an icon for each reason to stop in it, so it is wider; merge any whose real widths would touch
-    const wOf=q=>(q.m.length===1?1:reasons([...new Set(q.m.flatMap(c=>c.its.map(x=>x.k)))]).length)*(psz-2)+8,h=psz+6;
-    for(let again=true;again;){again=false;
-      outer:for(let i=0;i<cl.length;i++)for(let j=i+1;j<cl.length;j++){const a=cl[i],b=cl[j];
-        if(Math.abs(a.pt.x-b.pt.x)<(wOf(a)+wOf(b))/2+1&&Math.abs(a.pt.y-b.pt.y)<h+1){a.m.push(...b.m);cl.splice(j,1);again=true;break outer}}}}
+  const kindsOf=q=>[...new Set(q.m.flatMap(c=>c.its.map(x=>x.k)))];
+  if(close){
+    // close in: places whose icons would touch at all share one marker; a grid keeps each check to the neighbouring cells
+    const D=psz+7,grid=new Map(),gk=(x,y)=>x+','+y;
+    cand.sort((a,b)=>b.score-a.score).forEach(c=>{const pt=map.latLngToLayerPoint([c.g.lat,c.g.lon]),cx=Math.floor(pt.x/D),cy=Math.floor(pt.y/D);let k=null;
+      for(let dx=-1;dx<=1&&!k;dx++)for(let dy=-1;dy<=1&&!k;dy++){const L0=grid.get(gk(cx+dx,cy+dy));if(L0)k=L0.find(q=>Math.abs(q.pt.x-pt.x)<D&&Math.abs(q.pt.y-pt.y)<D)||null}
+      if(k)k.m.push(c);else{const q={pt,dy:0,m:[c]};cl.push(q);const key=gk(cx,cy);(grid.get(key)||grid.set(key,[]).get(key)).push(q)}});
+    // a group shows an icon for each reason to stop in it, so it is wider; groups whose real widths would touch merge
+    // (a few quick passes over neighbouring cells instead of restarting the whole check after every merge)
+    const h=psz+6,W=4*(psz-2)+8,wOf=q=>(q.m.length===1?1:reasons(kindsOf(q)).length)*(psz-2)+8;
+    let list=cl.splice(0);for(let pass=0;pass<12;pass++){const g2=new Map(),out=[];let merged=false;
+      list.forEach(q=>{q.w=wOf(q);const cx=Math.floor(q.pt.x/W),cy=Math.floor(q.pt.y/h);let hit=null;
+        for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++){const L0=g2.get(gk(cx+dx,cy+dy));if(L0)hit=L0.find(o=>Math.abs(o.pt.x-q.pt.x)<(o.w+q.w)/2+1&&Math.abs(o.pt.y-q.pt.y)<h+1)||null}
+        if(hit){hit.m.push(...q.m);hit.w=wOf(hit);merged=true}else{out.push(q);const key=gk(cx,cy);(g2.get(key)||g2.set(key,[]).get(key)).push(q)}});
+      list=out;if(!merged)break}
+    cl.push(...list)}
   else{
   // sweep along the route so groups are spread along it (between stops too), one per marker-width of road
   const runs=[];let cur=null;
@@ -1623,13 +1640,13 @@ function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){m
   cl.forEach(q=>{const dn=q.dy;if(q.m.length===1)return q.m[0].mk(dn);
     const n=q.m.length,its=q.m.flatMap(c=>c.its),kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>order(a)-order(b));
     const lat=q.m[0].g.lat,lon=q.m[0].g.lon,bb=L.latLngBounds(q.m.map(c=>[c.g.lat,c.g.lon]));
-    const cnt=k=>its.filter(x=>x.k===k).length,sum=kinds.map(k=>`${SVC_IC[k][2]} (${cnt(k)})`).join(' · ');
+    const cnt=k=>its.filter(x=>x.k===k).length;
     const shown=reasons(kinds),w=shown.length*(isz-2)+8,cw=shown.length*(psz-2)+8;
     // close in, a group is as small as a place: an icon per reason to stop there, and the count
     const mm=L.marker([lat,lon],{title:close?`${n} places here`:`${n} exits and stops: zoom in to see each one`,zIndexOffset:-200,icon:close?L.divIcon({className:'',html:`<div class="svm pg clu${shown.length===1?' one':''}">${shown.map(k=>svcIcon(k,psz)).join('')}<b>${n}</b></div>`,iconSize:[cw,psz+6],iconAnchor:[cw/2,(psz+6)/2]}):L.divIcon({className:'',html:`<div class="svm clu${kinds.includes('truck')?' tr':''}">${shown.map(k=>svcIcon(k,isz)).join('')}<b>${n}</b></div>`,iconSize:[w,isz+6],iconAnchor:[w/2,(isz+6)/2-(dn||0)]})})
-      .bindTooltip(close?`<b>${n} places here</b> (click to ${map.getZoom()>=15?'list them':'zoom in'})<br>${q.m.slice(0,5).map(c=>`${esc(c.nm)} <span class="mute">(${esc(SVC_IC[c.its[0].k][2].toLowerCase())})</span>`).join('<br>')}${n>5?`<br>and ${n-5} more`:''}`:`<b>${n} exits and stops</b> (click to zoom in)<br>${sum}`).addTo(svcLayer);
+      .bindTooltip(()=>close?`<b>${n} places here</b> (click to ${map.getZoom()>=15?'list them':'zoom in'})<br>${q.m.slice(0,5).map(c=>`${esc(c.nm)} <span class="mute">(${esc(SVC_IC[c.its[0].k][2].toLowerCase())})</span>`).join('<br>')}${n>5?`<br>and ${n-5} more`:''}`:`<b>${n} exits and stops</b> (click to zoom in)<br>${kinds.map(k=>`${SVC_IC[k][2]} (${cnt(k)})`).join(' · ')}`).addTo(svcLayer);
     // very close in, places that still share a spot (same building or plaza) list themselves, each with directions
-    if(close&&map.getZoom()>=15)mm.bindPopup(`<div class="svp"><b>${n} places here</b>`+q.m.map(c=>`<p>${svcIcon(c.its[0].k,16)}<span><b>${esc(c.nm)}</b><br><span class="mute">${esc(SVC_IC[c.its[0].k][2])} · ${esc(c.when)}</span> · <a href="${c.gq}" target="_blank" rel="noopener">Directions</a></span></p>`).join('')+'</div>');
+    if(close&&Z>=15)mm.bindPopup(()=>`<div class="svp"><b>${n} places here</b>`+q.m.map(c=>`<p>${svcIcon(c.its[0].k,16)}<span><b>${esc(c.nm)}</b><br><span class="mute">${esc(SVC_IC[c.its[0].k][2])} · ${esc(c.when())}</span> · <a href="${c.gq()}" target="_blank" rel="noopener">Directions</a></span></p>`).join('')+'</div>');
     else mm.on('click',()=>zoomToGroup(lat,lon,bb,18))});
   svcLayer.addTo(map);renderSvcCtl()}
 function routeCum(rk){return cumOf(C.route[rk])}
