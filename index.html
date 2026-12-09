@@ -1581,22 +1581,31 @@ function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){m
       const pop=`<div class="svp"><b>${g.solo?esc(its[0].name||SVC_IC[g.solo][2]):'Exit area'}</b><p class="mute">Leg ${i+1}: ${when}${g.off>.4?' · '+U.dist(g.off*1000)+' off the route':''}</p>`+
         kinds.map(k=>{const b=by(k);return`<p>${svcIcon(k,16)}<span><b>${lodgeLbl(k)}${b.n>1?' ('+b.n+')':''}</b>${b.names.length?': '+esc(b.names.slice(0,5).join(', '))+(b.names.length>5?` and ${b.names.length-5} more`:''):''}</span></p>`}).join('')+
         `<a href="${gq}" target="_blank" rel="noopener">Directions</a></div>`;
-      cand.push({g,its,kinds,score,mk:dn=>L.marker([g.lat,g.lon],{icon:L.divIcon({className:'',html:`<div class="svm${kinds.includes('truck')?' tr':''}">${kinds.slice(0,4).map(k=>svcIcon(k,18)).join('')}</div>`,iconSize:[kinds.slice(0,4).length*16+8,24],iconAnchor:[(kinds.slice(0,4).length*16+8)/2,12-(dn||0)]}),zIndexOffset:-200})
+      cand.push({g,leg:i,its,kinds,score,mk:dn=>L.marker([g.lat,g.lon],{icon:L.divIcon({className:'',html:`<div class="svm${kinds.includes('truck')?' tr':''}">${kinds.slice(0,4).map(k=>svcIcon(k,18)).join('')}</div>`,iconSize:[kinds.slice(0,4).length*16+8,24],iconAnchor:[(kinds.slice(0,4).length*16+8)/2,12-(dn||0)]}),zIndexOffset:-200})
         .bindTooltip(sum).bindPopup(pop).addTo(svcLayer)})})});
   // exits that would overlap on screen become one marker with a count, like the construction cones; they split apart as you zoom in
   // each group sits at its most useful exit, spaced by the markers' width so groups never overlap. One that would sit on the
   // trip's own stop marker is drawn just below it (the stop's summary sits above and to the right)
-  const RX=80,RY=30,cl=[],n0=S.stops.length;
+  const RX=overview?68:84,RY=28,cl=[],n0=S.stops.length,isz=overview?15:18;
   // the area each trip stop marker (and, zoomed out, its summary above and to the right) takes up
-  const zones=S.stops.map((st,j)=>{if(st.lat==null)return null;const q=map.latLngToLayerPoint([st.lat,st.lon]),sum=overview&&j>0&&j<n0-1;return{q,x0:q.x-44,x1:q.x+(sum?130:44),y0:q.y-(sum?44:26),y1:q.y+26}}).filter(Boolean);
+  const zones=S.stops.map((st,j)=>{if(st.lat==null)return null;const q=map.latLngToLayerPoint([st.lat,st.lon]),sum=overview&&j>0&&j<n0-1;return{q,x0:q.x-26,x1:q.x+(sum?100:26),y0:q.y-(sum?36:22),y1:q.y+22}}).filter(Boolean);
   const place=pt=>{let p2=pt;for(let k=0;k<4;k++){const z=zones.find(z=>p2.x>z.x0&&p2.x<z.x1&&p2.y>z.y0&&p2.y<z.y1);if(!z)break;p2={x:p2.x,y:z.y1+8}}return p2};
-  cand.sort((a,b)=>b.score-a.score).forEach(c=>{const raw=map.latLngToLayerPoint([c.g.lat,c.g.lon]),pt=place(raw);const k=cl.find(q=>Math.abs(q.pt.x-pt.x)<RX&&Math.abs(q.pt.y-pt.y)<RY);if(k)k.m.push(c);else cl.push({pt,dy:pt.y-raw.y,m:[c]})});
+  // sweep along the route so groups are spread along it (between stops too), one per marker-width of road
+  const runs=[];let cur=null;
+  cand.sort((a,b)=>a.leg-b.leg||a.g.km-b.g.km).forEach(c=>{const raw=map.latLngToLayerPoint([c.g.lat,c.g.lon]);c.pt=place(raw);c.dy=c.pt.y-raw.y;
+    if(cur&&Math.hypot(cur.p0.x-c.pt.x,cur.p0.y-c.pt.y)<RX)cur.m.push(c);else runs.push(cur={p0:c.pt,m:[c]})});
+  // each group sits at the exit nearest the middle of its stretch (the busiest one if they tie); a group that would still
+  // touch one already placed (where the road bends back) joins it
+  runs.forEach(r=>{const mx=r.m.reduce((a,c)=>a+c.pt.x,0)/r.m.length,my=r.m.reduce((a,c)=>a+c.pt.y,0)/r.m.length;
+    const at=r.m.reduce((b,c)=>{const d=Math.hypot(c.pt.x-mx,c.pt.y-my)-c.score*.5,e=Math.hypot(b.pt.x-mx,b.pt.y-my)-b.score*.5;return d<e?c:b});
+    const k=cl.find(q=>Math.abs(q.pt.x-at.pt.x)<RX&&Math.abs(q.pt.y-at.pt.y)<RY);if(k)k.m.push(...r.m);else cl.push({pt:at.pt,dy:at.dy,m:[at,...r.m.filter(c=>c!==at)]})});
   cl.forEach(q=>{const dn=q.dy;if(q.m.length===1)return q.m[0].mk(dn);
     const n=q.m.length,its=q.m.flatMap(c=>c.its),kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>order(a)-order(b));
     const lat=q.m[0].g.lat,lon=q.m[0].g.lon,bb=L.latLngBounds(q.m.map(c=>[c.g.lat,c.g.lon]));
     const cnt=k=>its.filter(x=>x.k===k).length,sum=kinds.map(k=>`${SVC_IC[k][2]} (${cnt(k)})`).join(' · ');
-    const shown=kinds.slice(0,3),w=shown.length*16+8;
-    L.marker([lat,lon],{title:`${n} exits and stops: zoom in to see each one`,zIndexOffset:-200,icon:L.divIcon({className:'',html:`<div class="svm clu${kinds.includes('truck')?' tr':''}">${shown.map(k=>svcIcon(k,18)).join('')}<b>${n}</b></div>`,iconSize:[w,24],iconAnchor:[w/2,12-(dn||0)]})})
+    // one icon per reason to stop: fuel (a truck stop if there is one), food, a place to sleep, a rest area or plaza
+    const has=k=>kinds.includes(k),shown=[has('truck')?'truck':has('gas')?'gas':null,has('food')?'food':null,has('lodging')?'lodging':null,has('plaza')?'plaza':has('rest')?'rest':null].filter(Boolean),w=shown.length*(isz-2)+8;
+    L.marker([lat,lon],{title:`${n} exits and stops: zoom in to see each one`,zIndexOffset:-200,icon:L.divIcon({className:'',html:`<div class="svm clu${kinds.includes('truck')?' tr':''}">${shown.map(k=>svcIcon(k,isz)).join('')}<b>${n}</b></div>`,iconSize:[w,isz+6],iconAnchor:[w/2,(isz+6)/2-(dn||0)]})})
       .bindTooltip(`<b>${n} exits and stops</b> (click to zoom in)<br>${sum}`)
       .on('click',()=>{const z=map.getZoom(),t=map.getBoundsZoom(bb.pad(.3));map.flyToBounds(bb.pad(.3),{maxZoom:Math.max(z+2,Math.min(t,16)),duration:.6})}).addTo(svcLayer)});
   svcLayer.addTo(map);renderSvcCtl()}
