@@ -1599,6 +1599,10 @@ function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){m
   // the area each trip stop marker (and, zoomed out, its summary above and to the right) takes up
   const zones=S.stops.map((st,j)=>{if(st.lat==null)return null;const q=map.latLngToLayerPoint([st.lat,st.lon]),sum=overview&&j>0&&j<n0-1;return{q,x0:q.x-26,x1:q.x+(sum?100:26),y0:q.y-(sum?36:22),y1:q.y+22}}).filter(Boolean);
   const place=pt=>{if(close)return pt;let p2=pt;for(let k=0;k<4;k++){const z=zones.find(z=>p2.x>z.x0&&p2.x<z.x1&&p2.y>z.y0&&p2.y<z.y1);if(!z)break;p2={x:p2.x,y:z.y1+8}}return p2};
+  // close in: places whose icons would touch at all share one marker (each marker is a psz+6 square; one pixel to spare)
+  if(close){const D=psz+7;cand.sort((a,b)=>b.score-a.score).forEach(c=>{const pt=map.latLngToLayerPoint([c.g.lat,c.g.lon]);
+      const k=cl.find(q=>Math.abs(q.pt.x-pt.x)<D&&Math.abs(q.pt.y-pt.y)<D);if(k)k.m.push(c);else cl.push({pt,dy:0,m:[c]})})}
+  else{
   // sweep along the route so groups are spread along it (between stops too), one per marker-width of road
   const runs=[];let cur=null;
   cand.sort((a,b)=>a.leg-b.leg||a.g.km-b.g.km).forEach(c=>{const raw=map.latLngToLayerPoint([c.g.lat,c.g.lon]);c.pt=place(raw);c.dy=c.pt.y-raw.y;
@@ -1608,6 +1612,7 @@ function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){m
   runs.forEach(r=>{const mx=r.m.reduce((a,c)=>a+c.pt.x,0)/r.m.length,my=r.m.reduce((a,c)=>a+c.pt.y,0)/r.m.length;
     const at=r.m.reduce((b,c)=>{const d=Math.hypot(c.pt.x-mx,c.pt.y-my)-c.score*.5,e=Math.hypot(b.pt.x-mx,b.pt.y-my)-b.score*.5;return d<e?c:b});
     const k=cl.find(q=>Math.abs(q.pt.x-at.pt.x)<RX&&Math.abs(q.pt.y-at.pt.y)<RY);if(k)k.m.push(...r.m);else cl.push({pt:at.pt,dy:at.dy,m:[at,...r.m.filter(c=>c!==at)]})});
+  }
   cl.forEach(q=>{const dn=q.dy;if(q.m.length===1)return q.m[0].mk(dn);
     const n=q.m.length,its=q.m.flatMap(c=>c.its),kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>order(a)-order(b));
     const lat=q.m[0].g.lat,lon=q.m[0].g.lon,bb=L.latLngBounds(q.m.map(c=>[c.g.lat,c.g.lon]));
