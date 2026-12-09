@@ -66,6 +66,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .sct{font-weight:800;white-space:nowrap}.scl small{display:block;color:var(--mute)}
 #mapnote{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);padding:20px;text-align:center}
 #status{min-height:24px;font-size:14px;color:var(--mute);margin:0 0 10px}
+.stop{scroll-margin-top:12px}.stop.flash{animation:stopflash 1.8s ease-out}@keyframes stopflash{0%,35%{box-shadow:0 0 0 3px var(--sign);border-color:var(--sign)}100%{box-shadow:0 0 0 3px transparent}}
 .stop{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px}
 .pin{width:40px;height:40px;border-radius:50%;background:var(--road);color:#fff;display:grid;place-items:center;font-weight:800;border:3px solid var(--sign)}
 .stop .lbl{font-size:13px;color:var(--mute)}
@@ -439,6 +440,10 @@ async function placeName(lat,lon){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k
     const town=p.city||p.town||p.village||p.county||p.name||'';const st=p.state||'';if(st&&(p.countrycode||'').toUpperCase()==='US')C.st[k]=st;C.place[k]=town?(st&&st!==town?town+', '+st:town):'';placeSave();return C.place[k]}catch{if(++phFails>=3){phPause=Date.now()+12e4;phFails=0}return''}}
 
 /* ---------- itinerary UI ---------- */
+/* a click on a stop's marker on the map scrolls the trip panel to that stop and highlights it briefly */
+function goToStop(i){const el=$(`#itin .stop[data-i="${i}"]`);if(!el)return;
+  el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');clearTimeout(goToStop.t);goToStop.t=setTimeout(()=>el.classList.remove('flash'),1800)}
 function stopHTML(s,i,n){const role=i===0?'Origin':i===n-1?'Destination':'Stop '+i;
   return `<div class="stop" data-i="${i}"><div class="pin">${i===0?'A':i===n-1?'B':i}</div>
   <div class="ac"><div class="lbl">${role}</div><input value="${esc(s.name)}" placeholder="Search a city, address or place" aria-label="${role}" data-stop="${i}" autocomplete="off" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
@@ -1283,7 +1288,7 @@ function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map u
       L.marker([x._c[1],x._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc ${k}${incSev(x)>=3?' pulse':''}">${INC_SVG[k]}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
        .bindTooltip(`${esc(CAT[x.iconCategory]||'Incident')}${x.roadNumbers?.length?' on '+esc(x.roadNumbers.join(', ')):''}: ${esc(x.events?.map(e=>e.description).join('; ')||'')}`).addTo(wzLayer)})});
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
-    L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).addTo(layer)});
+    L.marker([s.lat,s.lon],{title:`${short(s.name)}: show in the trip panel`,icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).on('click',()=>goToStop(i)).addTo(layer)});
   const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
   drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();drawSvc()}
 const INC_ICON=c=>c===8?'closed':[7,9].includes(c)?'works':[5,11,2,4,10].includes(c)?'wx':c===6?'jam':'acc';

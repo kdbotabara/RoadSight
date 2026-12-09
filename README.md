@@ -31,6 +31,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
 - **Map overlays** (all in one **Layers** button at the top right of the map, which shows how many are on and flags a severe weather alert on your route):
   - Weather & road effects (on by default): animated weather on the road, construction cones and work-zone stripes, and reported incidents, with a key at the bottom of the map.
   - Severe weather alert areas (toggle).
+  - Stop markers (A, 1, 2… B): click one to scroll the trip panel to that stop, which is briefly highlighted.
   - Day markers on multi-day trips ("Day 1", "Day 2"…) where each day's driving starts; click one to zoom to that day.
   - Suggested alternate routes.
   - County violent crime overlay (toggle).
