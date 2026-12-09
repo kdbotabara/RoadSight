@@ -1571,6 +1571,8 @@ function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){m
   // zoomed out, each stop between legs keeps its summary; exits it already covers aren't repeated in a group
   const nodes=overview?S.stops.slice(1,-1).filter(s=>s.lat!=null):[];if(overview)svcNodes=drawSvcNodes();
   const order=k=>Object.keys(SVC_IC).indexOf(k);
+  // one icon per reason to stop: fuel (a truck stop if there is one), food, a place to sleep, a rest area or plaza
+  const reasons=kinds=>{const has=k=>kinds.includes(k);return[has('truck')?'truck':has('gas')?'gas':null,has('food')?'food':null,has('lodging')?'lodging':null,has('plaza')?'plaza':has('rest')?'rest':null].filter(Boolean)};
   R.forEach((r,i)=>{if(!r||!r.rk||!r.coords)return;const D=C.svc[r.rk];if(!D)return;const tz=S.stops[i].tz;
     const when=g=>g.km<1.5?'near the start':g.km>r.dist/1000-1.5?'near the end':`about ${fT(r.start+g.t*1000,tz)}, ${U.dist(g.km*1000)} into leg ${i+1}`;
     // street level: every place on its own, at its exact location
@@ -1601,7 +1603,12 @@ function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){m
   const place=pt=>{if(close)return pt;let p2=pt;for(let k=0;k<4;k++){const z=zones.find(z=>p2.x>z.x0&&p2.x<z.x1&&p2.y>z.y0&&p2.y<z.y1);if(!z)break;p2={x:p2.x,y:z.y1+8}}return p2};
   // close in: places whose icons would touch at all share one marker (each marker is a psz+6 square; one pixel to spare)
   if(close){const D=psz+7;cand.sort((a,b)=>b.score-a.score).forEach(c=>{const pt=map.latLngToLayerPoint([c.g.lat,c.g.lon]);
-      const k=cl.find(q=>Math.abs(q.pt.x-pt.x)<D&&Math.abs(q.pt.y-pt.y)<D);if(k)k.m.push(c);else cl.push({pt,dy:0,m:[c]})})}
+      const k=cl.find(q=>Math.abs(q.pt.x-pt.x)<D&&Math.abs(q.pt.y-pt.y)<D);if(k)k.m.push(c);else cl.push({pt,dy:0,m:[c]})});
+    // a group shows an icon for each reason to stop in it, so it is wider; merge any whose real widths would touch
+    const wOf=q=>(q.m.length===1?1:reasons([...new Set(q.m.flatMap(c=>c.its.map(x=>x.k)))]).length)*(psz-2)+8,h=psz+6;
+    for(let again=true;again;){again=false;
+      outer:for(let i=0;i<cl.length;i++)for(let j=i+1;j<cl.length;j++){const a=cl[i],b=cl[j];
+        if(Math.abs(a.pt.x-b.pt.x)<(wOf(a)+wOf(b))/2+1&&Math.abs(a.pt.y-b.pt.y)<h+1){a.m.push(...b.m);cl.splice(j,1);again=true;break outer}}}}
   else{
   // sweep along the route so groups are spread along it (between stops too), one per marker-width of road
   const runs=[];let cur=null;
@@ -1617,12 +1624,10 @@ function drawSvc(){if(!map||!svcLayer)return;svcLayer.clearLayers();if(!svcOn){m
     const n=q.m.length,its=q.m.flatMap(c=>c.its),kinds=[...new Set(its.map(x=>x.k))].sort((a,b)=>order(a)-order(b));
     const lat=q.m[0].g.lat,lon=q.m[0].g.lon,bb=L.latLngBounds(q.m.map(c=>[c.g.lat,c.g.lon]));
     const cnt=k=>its.filter(x=>x.k===k).length,sum=kinds.map(k=>`${SVC_IC[k][2]} (${cnt(k)})`).join(' · ');
-    // one icon per reason to stop: fuel (a truck stop if there is one), food, a place to sleep, a rest area or plaza
-    const has=k=>kinds.includes(k),shown=[has('truck')?'truck':has('gas')?'gas':null,has('food')?'food':null,has('lodging')?'lodging':null,has('plaza')?'plaza':has('rest')?'rest':null].filter(Boolean),w=shown.length*(isz-2)+8;
-    // close in, a group is a single small circle like a place: the most common kind's icon and the count
-    const top=kinds.map(k=>[k,cnt(k)]).sort((a,b)=>b[1]-a[1])[0][0];
-    const mm=L.marker([lat,lon],{title:close?`${n} places here`:`${n} exits and stops: zoom in to see each one`,zIndexOffset:-200,icon:close?L.divIcon({className:'',html:`<div class="svm one pg clu">${svcIcon(top,psz)}<b>${n}</b></div>`,iconSize:[psz+6,psz+6],iconAnchor:[(psz+6)/2,(psz+6)/2]}):L.divIcon({className:'',html:`<div class="svm clu${kinds.includes('truck')?' tr':''}">${shown.map(k=>svcIcon(k,isz)).join('')}<b>${n}</b></div>`,iconSize:[w,isz+6],iconAnchor:[w/2,(isz+6)/2-(dn||0)]})})
-      .bindTooltip(close?`<b>${n} places here</b> (click to ${map.getZoom()>=15?'list them':'zoom in'})<br>${q.m.slice(0,4).map(c=>esc(c.nm)).join('<br>')}${n>4?`<br>and ${n-4} more`:''}`:`<b>${n} exits and stops</b> (click to zoom in)<br>${sum}`).addTo(svcLayer);
+    const shown=reasons(kinds),w=shown.length*(isz-2)+8,cw=shown.length*(psz-2)+8;
+    // close in, a group is as small as a place: an icon per reason to stop there, and the count
+    const mm=L.marker([lat,lon],{title:close?`${n} places here`:`${n} exits and stops: zoom in to see each one`,zIndexOffset:-200,icon:close?L.divIcon({className:'',html:`<div class="svm pg clu${shown.length===1?' one':''}">${shown.map(k=>svcIcon(k,psz)).join('')}<b>${n}</b></div>`,iconSize:[cw,psz+6],iconAnchor:[cw/2,(psz+6)/2]}):L.divIcon({className:'',html:`<div class="svm clu${kinds.includes('truck')?' tr':''}">${shown.map(k=>svcIcon(k,isz)).join('')}<b>${n}</b></div>`,iconSize:[w,isz+6],iconAnchor:[w/2,(isz+6)/2-(dn||0)]})})
+      .bindTooltip(close?`<b>${n} places here</b> (click to ${map.getZoom()>=15?'list them':'zoom in'})<br>${q.m.slice(0,5).map(c=>`${esc(c.nm)} <span class="mute">(${esc(SVC_IC[c.its[0].k][2].toLowerCase())})</span>`).join('<br>')}${n>5?`<br>and ${n-5} more`:''}`:`<b>${n} exits and stops</b> (click to zoom in)<br>${sum}`).addTo(svcLayer);
     // very close in, places that still share a spot (same building or plaza) list themselves, each with directions
     if(close&&map.getZoom()>=15)mm.bindPopup(`<div class="svp"><b>${n} places here</b>`+q.m.map(c=>`<p>${svcIcon(c.its[0].k,16)}<span><b>${esc(c.nm)}</b><br><span class="mute">${esc(SVC_IC[c.its[0].k][2])} · ${esc(c.when)}</span> · <a href="${c.gq}" target="_blank" rel="noopener">Directions</a></span></p>`).join('')+'</div>');
     else mm.on('click',()=>zoomToGroup(lat,lon,bb,18))});
