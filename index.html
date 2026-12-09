@@ -1542,8 +1542,7 @@ function svcInit(){svcLayer=L.layerGroup();const C4=L.Control.extend({options:{p
     d.addEventListener('click',e=>{if(e.target.closest('button.tgb'))setSvc(!svcOn);else if(e.target.closest('[data-svcretry]')){svcRetry();drawSvc()}});
     d.addEventListener('change',e=>{const k=e.target.dataset.svc;if(k){svcCats[k]=e.target.checked?1:0;store.set('rt.svcc',svcCats);drawSvc()}});return d}});
   svcCtl=new C4().addTo(map);map.on('moveend',()=>{if(svcOn)svcSched()});
-  // the icons step aside while the map zooms (as the weather effects do) and come back regrouped when it stops
-  map.on('zoomstart',()=>{if(svcOn&&map.hasLayer(svcLayer)){clearTimeout(svcT);map.removeLayer(svcLayer)}});
+  // icons stay on the map while it zooms (they move with it) and are regrouped once, as soon as it stops
   map.on('popupopen',e=>{if(e.popup._source&&svcLayer.hasLayer(e.popup._source))svcHold=true});
   map.on('popupclose',()=>{if(!svcHold)return;svcHold=false;if(svcPend){svcPend=false;svcSched()}});renderSvcCtl();if(svcOn)setSvc(true)}
 /* forget failed or partly failed legs so they load again */
