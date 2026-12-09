@@ -13,7 +13,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
   - for an electric vehicle, plans each charging hop to arrive with about 20% range left, and prefers chargers where another one further on is still reachable on the same charge, in case the first is out of service. Each charging stop lists its backup, and the plan warns about any charger without one
   - sets departure times, moving them when the forecast shows bad weather, and lists the legs that need attention
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
-- **Itinerary:** origin, stops and destination with search, reordering and time zones. Legs can be collapsed to a one-glance summary. Each leg either departs at a set time or continues on arrival after an optional stop.
+- **Itinerary:** origin, stops and destination with search, reordering and time zones. Search suggests US cities and towns instantly as you type, from a list that ships with the app, then adds addresses, landmarks and zip codes from the online search. Street addresses (starting with a house number) are also looked up in the US Census address records, which have many house numbers OpenStreetMap lacks; that match is listed first. Legs can be collapsed to a one-glance summary. Each leg either departs at a set time or continues on arrival after an optional stop.
 - **Weather along each leg:** hourly National Weather Service forecasts at about a dozen points, timed to when you'll pass them, for the next 7 days. Hazards use the NWS's detailed grid data: snowfall, ice accumulation, wind gusts, visibility, temperature, chance of precipitation and weather type.
 - **Legs more than 7 days out:** no hourly numbers and no go/delay advice. Instead, each leg shows, clearly labeled as an outlook and not a forecast:
   - the NOAA Climate Prediction Center 6–10 or 8–14 day outlook as a trend, such as "Likely colder and wetter than normal" (outlooks reach about 14 days ahead)
@@ -50,7 +50,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 
 | What | Source |
 | --- | --- |
-| Place search | [Photon](https://photon.komoot.io/), with [Nominatim](https://nominatim.org/) as a fallback (OpenStreetMap data) |
+| Place search | US cities and towns from the [Census Bureau Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) and population estimates, prebuilt into `places.tsv.gz` (about 0.4 MB, loaded the first time an address box is used) by `tools/build_places.py`; [Photon](https://photon.komoot.io/), with [Nominatim](https://nominatim.org/) as a fallback (OpenStreetMap data), limited to the US; street addresses also from the [US Census Geocoder](https://geocoding.geo.census.gov/) |
 | Routing | [OSRM](https://project-osrm.org/) public demo server (OpenStreetMap data) |
 | Weather forecasts (next 7 days), alerts, time zones, forecast offices and counties | [NOAA National Weather Service API](https://www.weather.gov/documentation/services-web-api) (raw gridpoint forecasts) |
 | Outlooks (days 8–14) | [NOAA Climate Prediction Center](https://www.cpc.ncep.noaa.gov/) 6–10 and 8–14 day temperature and precipitation outlooks, via [NOAA's map services](https://mapservices.weather.noaa.gov/vector/rest/services/outlooks) |
@@ -87,7 +87,7 @@ Weather forecasts and alerts: NOAA National Weather Service. Outlooks: NOAA Clim
 
 These services have terms that may not allow, or may limit, use in an app with ads or a tip jar. They still need replacing or a closer read:
 
-- **Place search: Photon (komoot) and Nominatim (OpenStreetMap Foundation)** are free public servers with fair-use policies (Nominatim allows at most 1 request per second and no heavy use). A commercial app should use a paid or self-hosted geocoder.
+- **Place search: Photon (komoot) and Nominatim (OpenStreetMap Foundation)** are free public servers with fair-use policies (Nominatim allows at most 1 request per second and no heavy use). The app sends one Photon request at a time per box and uses Nominatim only when Photon fails. The US Census Geocoder is free and has no key; it is asked only about street addresses, after a short pause in typing. A commercial app should use a paid or self-hosted geocoder.
 - **Routing: the OSRM public demo server** is meant for demos and light use, not production apps.
 - **Map tiles: Esri World Street Map** needs an ArcGIS account for commercial use. OpenTopoMap and CARTO also have usage terms for commercial traffic.
 - **TomTom** (optional, the user's own key) has its own free-tier terms.

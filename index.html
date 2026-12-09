@@ -363,17 +363,71 @@ let R=[];   // computed legs
 const save=()=>store.set('rt.trip',S);
 
 /* ---------- geocoding ---------- */
-/* Search: Photon (OpenStreetMap data) for cities, postcodes and addresses, falling back to Nominatim if Photon
-   doesn't answer. Time zones for picked places come from NWS when the trip is planned. */
-const GC={};
-const sPh=async(q,sig)=>{const j=await getJSON('https://photon.komoot.io/api/?limit=6&lang=en&q='+encodeURIComponent(q),{signal:sig},7000);
-  return j.features.map(f=>{const p=f.properties,st=[p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.name,p.city!==p.name?p.city:'',p.state,p.country].filter(Boolean);
-    return{name:[...new Set(st)].join(', '),type:p.osm_value||'',lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],cc:(p.countrycode||'').toUpperCase()}})};
-const sNo=async(q,sig)=>{const j=await getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&q='+encodeURIComponent(q),{signal:sig},9000);
+/* Three sources, merged as they arrive:
+   1. places.tsv.gz, US cities and towns shipped with the app (Census), for instant suggestions with no network wait;
+   2. Photon (OpenStreetMap data) for everything else: addresses, landmarks, parks, zip codes. Nominatim if Photon fails;
+   3. the US Census geocoder for street addresses (a house number first): it knows nearly every US address range,
+      including many house numbers OpenStreetMap lacks. It has no CORS, so it is read as JSONP.
+   Time zones for picked places come from NWS when the trip is planned. */
+const GC={},CG={};   // online results by query: Photon/Nominatim, Census
+const fold=x=>(x||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[.'’]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
+  .replace(/\b(saint|ste?)\b/g,'st').replace(/\b(mount|mt)\b/g,'mt').replace(/\b(fort|ft)\b/g,'ft');
+let TWN=null,TWNP=null;
+function loadPlaces(){if(TWN)return Promise.resolve(TWN);if(TWNP)return TWNP;
+  return TWNP=(async()=>{try{const r=await fetch('places.tsv.gz');if(!r.ok)throw new Error('HTTP '+r.status);let b=new Uint8Array(await r.arrayBuffer());
+      if(b[0]===0x1f&&b[1]===0x8b)b=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      const L=new TextDecoder().decode(b).split('\n').filter(Boolean),n=L.length,P={n:new Array(n),st:new Array(n),k:new Array(n),la:new Float32Array(n),lo:new Float32Array(n)};
+      L.forEach((l,i)=>{const f=l.split('\t');P.n[i]=f[0];P.st[i]=f[1];P.k[i]=fold(f[0]);P.la[i]=+f[2];P.lo[i]=+f[3]});return TWN=P}
+    catch(e){return TWN={n:[],st:[],k:[],la:[],lo:[]}}finally{TWNP=null}})()}
+const ST_BY_NAME=()=>ST_BY_NAME.m||(ST_BY_NAME.m=Object.fromEntries(Object.entries(US_ST).map(([a,n])=>[fold(n),a])));
+/* "salina", "salina ks", "salina, kansas", "st louis mo" -> matching towns, biggest first */
+function localPlaces(q,max=5){if(!TWN||/^\s*\d/.test(q))return[];let t=fold(q),st=null;if(t.length<2)return[];
+  const parts=q.split(','),SN=ST_BY_NAME();
+  const stOf=x=>{const f=fold(x);if(!f)return null;if(f.length===2&&US_ST[f.toUpperCase()])return f.toUpperCase();return SN[f]||null};
+  if(parts.length>1){st=stOf(parts.slice(1).join(' '));if(!st&&fold(parts.slice(1).join(' ')))return[];t=fold(parts[0])}
+  else{const w=t.split(' ');for(let k=Math.min(2,w.length-1);k>=1&&!st;k--){const c=stOf(w.slice(-k).join(' '));if(c){st=c;t=w.slice(0,-k).join(' ')}}}
+  const out=[];for(let i=0;i<TWN.n.length&&out.length<max;i++){if(st&&TWN.st[i]!==st)continue;const k=TWN.k[i];
+    if(st?(k===t||k.startsWith(t)):k.startsWith(t))out.push({name:`${TWN.n[i]}, ${US_ST[TWN.st[i]]||TWN.st[i]}, United States`,type:'town',lat:+TWN.la[i].toFixed(4),lon:+TWN.lo[i].toFixed(4),cc:'US',src:'local'})}
+  return out}
+const PH_SKIP=/^(path|track|footway|cycleway|bridleway|steps|service|platform|bus_stop|stop_position|pedestrian|corridor|elevator|entrance)$/;
+const sPh=async q=>{const j=await getJSON('https://photon.komoot.io/api/?limit=8&lang=en&bbox=-180,17,-64,72&q='+encodeURIComponent(q),{},6000);
+  return j.features.filter(f=>(f.properties.countrycode||'').toUpperCase()==='US'&&!PH_SKIP.test(f.properties.osm_value||'')).map(f=>{const p=f.properties,st=[p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.name,p.city!==p.name?p.city:'',p.state,p.country].filter(Boolean);
+    return{name:[...new Set(st)].join(', '),type:p.osm_value||'',lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],cc:'US',house:!!p.housenumber}})};
+const sNo=async q=>{const j=await getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=us&q='+encodeURIComponent(q),{},9000);
   return j.map(r=>({name:r.display_name,type:r.type,lat:+r.lat,lon:+r.lon,cc:(r.address?.country_code||'').toUpperCase()}))};
-function merge(lists){const out=[];for(const l of lists)for(const r of l||[])if(!out.some(o=>hav(o.lat,o.lon,r.lat,r.lon)<3&&short(o.name).split(',')[0]===short(r.name).split(',')[0]))out.push(r);return out.slice(0,7)}
-function geocode(q,sig,onUpdate){const k=q.toLowerCase();if(GC[k]){onUpdate(GC[k],true);return}
-  sPh(q,sig).catch(()=>sig.aborted?[]:sNo(q,sig)).then(r=>r,()=>[]).then(r=>{if(sig.aborted)return;const m=merge([r]);if(m.length)GC[k]=m;onUpdate(m,true)})}
+let jpN=0;
+function jsonp(url,ms){return new Promise((res,rej)=>{const cb='__rsjp'+(++jpN),sc=document.createElement('script');
+  const end=()=>{clearTimeout(t);sc.remove();window[cb]=()=>{delete window[cb]}};   // a late reply after a timeout lands harmlessly
+  const t=setTimeout(()=>{end();rej(new Error('timeout'))},ms);
+  window[cb]=j=>{end();delete window[cb];res(j)};sc.onerror=()=>{end();rej(new Error('failed'))};sc.src=url+'&callback='+cb;document.head.appendChild(sc)})}
+const isAddr=q=>/^\s*\d+[a-z]?\s+\S+\s+\S/i.test(q);   // "123 Main St…"
+const tcase=x=>x.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\b(Nw|Ne|Sw|Se|Us|Fm|Rr)\b/g,w=>w.toUpperCase()).replace(/(\d)(St|Nd|Rd|Th)\b/g,(m,d,s)=>d+s.toLowerCase());
+const sCensus=async q=>{const j=await jsonp('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=jsonp&address='+encodeURIComponent(q),7000);
+  return(j?.result?.addressMatches||[]).slice(0,2).map(m=>{const a=m.addressComponents||{},street=m.matchedAddress.split(',')[0];
+    return{name:`${tcase(street)}, ${tcase(a.city||'')}, ${US_ST[a.state]||a.state||''}, United States`,sub:`${a.state||''} ${a.zip||''} · address on record (US Census)`,type:'address',lat:+(+m.coordinates.y).toFixed(6),lon:+(+m.coordinates.x).toFixed(6),cc:'US',src:'census'}})};
+/* duplicates collapse into the first; a shipped town takes the online result's point, which marks the town center
+   (the Census point is the middle of the city limits, which for some cities is far from downtown) */
+function merge(lists){const out=[];for(const l of lists)for(const r of l||[]){const a=fold(short(r.name).split(',')[0]);
+    const i=out.findIndex(o=>hav(o.lat,o.lon,r.lat,r.lon)<(r.src==='local'||o.src==='local'?15:3)&&fold(short(o.name).split(',')[0])===a);
+    if(i<0)out.push(r);else if(out[i].src==='local'&&r.src!=='local'&&!r.house)out[i]={...out[i],lat:r.lat,lon:r.lon,src:'local+'}}return out.slice(0,7)}
+/* the words typed so far all start a word of the result: lets results for "spring" stand in for "springf" until those arrive */
+const stillMatches=(r,q)=>{const w=fold(r.name).split(' ');return fold(q).split(' ').every(t=>w.some(x=>x.startsWith(t)))};
+/* One search box's lookups. Never cancels a lookup in flight: on a slow connection, cancelling on every keystroke meant
+   nothing came back until typing stopped for a whole round trip. Instead one Photon lookup runs at a time and the next
+   one asks for whatever the box says by then; meanwhile the box shows towns from the shipped list and earlier results
+   that still match. render(list, final) is called on every change; final = the lookup for exactly this text is done. */
+function searcher(render){let cur='',busy=false,cenT=0;
+  const show=()=>{const q=cur,k=q.toLowerCase();if(q.length<2)return;
+    let on=GC[k];if(!on){let best='';for(const p in GC)if(k.startsWith(p)&&p.length>best.length)best=p;on=best?GC[best].filter(r=>stillMatches(r,q)):[]}
+    const ce=isAddr(q)?CG[k]:null,loc=localPlaces(q,GC[k]&&GC[k].length?3:5);
+    const exact=on.filter(r=>r.house),lead=isAddr(q)?[...(ce||[]),...exact]:[];
+    render(merge([lead,loc,on]),!!GC[k]&&(!isAddr(q)||!!CG[k]))};
+  const photon=()=>{if(busy)return;const q=cur,k=q.toLowerCase();if(q.length<2||GC[k])return;busy=true;
+    sPh(q).catch(()=>sNo(q)).then(r=>{GC[k]=r},()=>{GC[k]=[]}).finally(()=>{busy=false;if(cur===q||cur.toLowerCase().startsWith(k))show();if(cur!==q)photon()})};
+  const census=()=>{clearTimeout(cenT);const q=cur,k=q.toLowerCase();if(!isAddr(q)||CG[k])return;
+    cenT=setTimeout(()=>{if(cur!==q)return;sCensus(q).then(r=>{CG[k]=r},()=>{CG[k]=[]}).finally(()=>{if(cur===q)show()})},450)};
+  return q=>{cur=q.trim();if(cur.length<2)return;if(!TWN)loadPlaces().then(()=>{if(cur===q.trim())show()});show();
+    if(busy)return census();photon();census()}}
 {const P=store.get('rt.place',{});Object.assign(C.place,P.p||{});Object.assign(C.st,P.s||{})}
 let placeSaveT=0;const placeSave=()=>{clearTimeout(placeSaveT);placeSaveT=setTimeout(()=>{const ks=Object.keys(C.place).filter(k=>C.place[k]).slice(-4000),p={},st={};ks.forEach(k=>{p[k]=C.place[k];if(C.st[k])st[k]=C.st[k]});store.set('rt.place',{p,s:st})},800)};
 /* a label for a spot on the route: town name if known, else the nearest town from the NWS lookup, else the county */
@@ -415,18 +469,18 @@ $('#itin').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matc
 $('#foldbar').addEventListener('click',e=>{const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
 
 /* autocomplete */
-let acT,acList=[],acSel=-1,acAbort=null;
+let acList=[],acSel=-1,acCur=null;
 const acRender=(ul,i,list,final)=>{acList=list;acSel=-1;
-  ul.innerHTML=list.length?list.map((r,k)=>`<li role="option" data-pick="${k}" data-i="${i}">${esc(short(r.name))}<br><small>${esc(r.name.split(',').slice(2).join(',').trim()||r.type)}</small></li>`).join('')+(final?'':'<li class="mute" aria-disabled="true">Looking for more…</li>')
+  ul.innerHTML=list.length?list.map((r,k)=>`<li role="option" data-pick="${k}" data-i="${i}">${esc(short(r.name))}<br><small>${esc(r.sub||r.name.split(',').slice(2).join(',').trim()||r.type)}</small></li>`).join('')+(final?'':'<li class="mute" aria-disabled="true">Looking for more…</li>')
    :`<li class="mute" aria-disabled="true">${final?'No matches. Try a city name, zip code or full address.':'Searching…'}</li>`;ul.hidden=false};
 $('#itin').addEventListener('input',e=>{const inp=e.target;
-  if(inp.dataset.stop!=null){const i=+inp.dataset.stop;clearTimeout(acT);acAbort?.abort();const q=inp.value.trim();const ul=inp.nextElementSibling;
-    if(q.length<2){ul.hidden=true;return}
-    const cached=GC[q.toLowerCase()];if(cached){acRender(ul,i,cached,true);return}
-    if(ul.hidden||!acList.length)acRender(ul,i,[],false);inp.setAttribute('aria-expanded','true');
-    acT=setTimeout(()=>{const ac=acAbort=new AbortController();geocode(q,ac.signal,(list,final)=>{if(ac===acAbort)acRender(ul,i,list,final)})},200)}
+  if(inp.dataset.stop!=null){const i=+inp.dataset.stop,q=inp.value.trim();
+    if(q.length<2){inp.nextElementSibling.hidden=true;return}
+    acCur={inp,i};inp.setAttribute('aria-expanded','true');acSearch(q)}
   if(inp.dataset.dt!=null){S.legs[+inp.dataset.dt].dt=inp.value;changed()}
   if(inp.dataset.buf!=null){S.legs[+inp.dataset.buf].buf=Math.max(0,+inp.value||0);changed()}});
+const acSearch=searcher((list,final)=>{const c=acCur;if(!c||!c.inp.isConnected||document.activeElement!==c.inp)return;acRender(c.inp.nextElementSibling,c.i,list,final)});
+$('#itin').addEventListener('focusin',e=>{if(e.target.dataset?.stop!=null)loadPlaces()});
 $('#itin').addEventListener('keydown',e=>{const inp=e.target;if(inp.dataset.stop==null)return;const ul=inp.nextElementSibling;if(ul.hidden)return;
   const lis=[...ul.querySelectorAll('[data-pick]')];if(!lis.length)return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();acSel=(acSel+(e.key==='ArrowDown'?1:-1)+lis.length)%lis.length;lis.forEach((l,k)=>l.setAttribute('aria-selected',k===acSel))}
@@ -1952,10 +2006,10 @@ function planToTrip(res){const {q,sc}=res,rt=sc.rt,tzK=k=>tzAtK(rt,k,q.o.tz);
 
 /* ---------- planner dialog ---------- */
 const pqPlace={};
-function pqAuto(id){const inp=$('#'+id),ul=inp.nextElementSibling;let ac=null,tm=0,list=[];
-  const show=(l,final)=>{list=l;ul.hidden=!l.length&&final;ul.innerHTML=l.map((r,k)=>`<li role="option" data-k="${k}">${esc(short(r.name))}<br><small>${esc(r.name.split(',').slice(2).join(',').trim()||r.type||'')}</small></li>`).join('')+(final?'':'<li class="mute">Searching…</li>');inp.setAttribute('aria-expanded',!ul.hidden)};
-  inp.addEventListener('input',()=>{pqPlace[id]=null;clearTimeout(tm);const v=inp.value.trim();if(v.length<2){ul.hidden=true;return}
-    tm=setTimeout(()=>{if(ac)ac.abort();ac=new AbortController();geocode(v,ac.signal,show)},220)});
+function pqAuto(id){const inp=$('#'+id),ul=inp.nextElementSibling;let list=[];
+  const show=(l,final)=>{if(document.activeElement!==inp||inp.value.trim().length<2)return;list=l;ul.hidden=!l.length&&final;ul.innerHTML=l.map((r,k)=>`<li role="option" data-k="${k}">${esc(short(r.name))}<br><small>${esc(r.sub||r.name.split(',').slice(2).join(',').trim()||r.type||'')}</small></li>`).join('')+(final?'':'<li class="mute">Searching…</li>');inp.setAttribute('aria-expanded',!ul.hidden)};
+  const run=searcher(show);inp.addEventListener('focus',()=>loadPlaces());
+  inp.addEventListener('input',()=>{pqPlace[id]=null;const v=inp.value.trim();if(v.length<2){ul.hidden=true;return}run(v)});
   const pick=k=>{const r=list[k];if(!r)return;pqPlace[id]={name:r.name,lat:r.lat,lon:r.lon,cc:r.cc,tz:r.tz||null};inp.value=r.name;ul.hidden=true;inp.setAttribute('aria-expanded','false')};
   ul.addEventListener('mousedown',e=>{const li=e.target.closest('[data-k]');if(li){e.preventDefault();pick(+li.dataset.k)}});
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!ul.hidden&&list.length){e.preventDefault();pick(0)}if(e.key==='Escape'&&!ul.hidden){e.stopPropagation();e.preventDefault();ul.hidden=true}});
