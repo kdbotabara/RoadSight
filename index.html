@@ -284,7 +284,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <label class="ck"><input type="checkbox" id="pqPets"> I’m traveling with pets <small class="mute">(overnight stops near pet-friendly hotels)</small></label>
     <div class="pf" id="pqRangeW" hidden><label for="pqRange">Range on a full charge <small id="pqRangeU">miles</small></label><input type="number" id="pqRange" min="50" max="700" step="10" inputmode="numeric"><small class="mute">Charging stops use Tesla Superchargers; many are open to other EVs.</small></div>
     <fieldset><legend>Avoid</legend>
-      <label class="ck"><input type="checkbox" id="pqWx"> Significant weather</label><label class="ck"><input type="checkbox" id="pqDark"> Driving in darkness</label><label class="ck"><input type="checkbox" id="pqCrime"> High-crime areas</label></fieldset>
+      <label class="ck"><input type="checkbox" id="pqWx"> Significant weather</label><label class="ck"><input type="checkbox" id="pqDark"> Driving in darkness</label><label class="ck"><input type="checkbox" id="pqCrime"> High-crime areas <small class="mute">(mainly where you stop)</small></label></fieldset>
     <p class="err" id="pqErr" role="alert"></p>
     <div class="links" style="justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn pri" type="button" id="pqGo">Plan my trip</button></div>
   </form>
@@ -1755,6 +1755,9 @@ function crimeAt(lon,lat){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k in CRC)
   const f=CNTY.gj.features.find(f=>pip(lon,lat,f.geometry,f.bb));
   return CRC[k]=f?{rate:CRIME[f.id]??null,name:`${f.properties.name} County, ${ST_FIPS[String(f.id).slice(0,2)]||''}`}:null}
 const HIGH_CRIME=550;
+/* stops matter more than driving through: a stop counts as high-crime from the map's two darkest shades (350+ violent
+   crimes per 100,000 a year; the US county median is about 205). The penalty, in hours of detour it's worth, rises by shade. */
+const STOP_CRIME=350,crPen=v=>v==null?.1:v>=550?2.5:v>=350?.75:v>=200?.1:0,calmStop=x=>x.cr==null||x.cr<STOP_CRIME;
 async function loadSC(){if(SC)return SC;const j=await getJSON('https://supercharge.info/service/supercharge/allSites',{},90000);
   return SC=j.filter(x=>x.gps&&['OPEN','EXPANDING','CLOSED_TEMP'].includes(x.status)).map(x=>({id:x.id,n:x.name,lat:x.gps.latitude,lon:x.gps.longitude,st:x.status,stalls:x.stallCount||0,kw:x.powerKilowatt||0,other:!!x.otherEVs,fac:x.facilityName||'',
     addr:[x.address?.street,x.address?.city,x.address?.state].filter(Boolean).join(', ')}))}
@@ -1810,7 +1813,8 @@ function stopPlaces(rt,q){const out=[],T=rt._towns||[];
     out.push({pos:t.pos,km:t.km,lat:t.lat,lon:t.lon,town:t,kind:t.kind,lodge:t.lodge,pet:t.pet||0,w:t.kind==='plaza'||t.truck||(t.food&&t.gas)?0:t.kind==='rest'?.15:.1})});
   if(q.ev||!rt._towns)scAlong(rt).forEach(x=>{const nb=T.filter(t=>t.lodge&&hav(t.lat,t.lon,x.s.lat,x.s.lon)<2.5),lodge=nb.reduce((a,t)=>a+t.lodge,0),pet=nb.reduce((a,t)=>a+(t.pet||0),0);
     out.push({pos:x.pos,km:x.km,lat:x.s.lat,lon:x.s.lon,sc:x.s,kind:'sc',lodge,pet,w:q.ev?0:.05})});
-  return out.filter(x=>!q.avoidCrime||!((crimeAt(x.lon,x.lat)||{}).rate>=HIGH_CRIME)).sort((a,b)=>a.pos-b.pos)}
+  if(q.avoidCrime)out.forEach(x=>{const c=crimeAt(x.lon,x.lat);x.cr=c?c.rate:null});
+  return out.sort((a,b)=>a.pos-b.pos)}
 /* one candidate schedule on one route. opt.offs: start-time shift in hours per day; opt.shift: days later */
 function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o.tz,probs=[],notes=[];const offs=opt.offs||[],shift=opt.shift||0,L0=opt.leave||q.leave;
   const usable=q.ev?q.range*.6:Infinity,speed=cd[cd.length-1]/T; // km per second
@@ -1834,10 +1838,15 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
       const floor=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*.97),hi=Math.min(end+15*60,pos+cap,T-1800);
       const floorR=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*1.1),hiR=Math.min(end+45*60,pos+(q.avoidDark?cap:cap*1.1),T-1800);
       const near=(lo,score,f,top=hi)=>{const c=places.filter(x=>x.pos>=lo&&x.pos<=top&&f(x));return c.length?c.reduce((b,x)=>score(x)<score(b)?x:b):null};
-      const sc0=x=>Math.abs(x.pos-end)/3600+(q.ev?(x.sc?0:.6):0)-Math.min(x.lodge||0,6)*.04-(q.pets?Math.min(x.pet||0,3)*.08:0),inn=x=>x.lodge>0,pet=x=>x.pet>0,any=()=>true;
+      const sc0=x=>Math.abs(x.pos-end)/3600+(q.ev?(x.sc?0:.6):0)-Math.min(x.lodge||0,6)*.04-(q.pets?Math.min(x.pet||0,3)*.08:0)+(q.avoidCrime?crPen(x.cr):0),inn=x=>x.lodge>0,pet=x=>x.pet>0,any=()=>true;
       const tryAll=f=>near(Math.max(floor,end-90*60),sc0,f)||near(Math.max(floor,end-3*3600),sc0,f)||near(Math.max(floor,pos+cap*.4),sc0,f),
         tryLoose=f=>near(Math.max(floorR,end-3*3600),sc0,f,hiR)||near(Math.max(floorR,pos+cap*.4),sc0,f,hiR);
-      let pick=(q.pets?tryAll(pet):null)||tryAll(inn)||(q.pets?tryLoose(pet):null)||tryLoose(inn)||near(Math.max(floor,end-90*60),sc0,any)||near(Math.max(floorR,end-3*3600),sc0,any,hiR);
+      // with avoid high-crime areas, first look for a town outside the darkest counties (near the day's end, a little past it, then
+      // up to a few hours earlier); only if there is none, take the best of the rest (the penalty in sc0 still prefers the calmest)
+      const seq=g=>(q.pets?tryAll(g(pet)):null)||tryAll(g(inn))||(q.pets?tryLoose(g(pet)):null)||tryLoose(g(inn))||near(Math.max(floor,end-90*60),sc0,g(any))||near(Math.max(floorR,end-3*3600),sc0,g(any),hiR);
+      const calmNear=g=>(q.pets?near(Math.max(floor,end-90*60),sc0,g(pet)):null)||near(Math.max(floor,end-90*60),sc0,g(inn))||(q.pets?near(Math.max(floorR,end-90*60),sc0,g(pet),hiR):null)||near(Math.max(floorR,end-90*60),sc0,g(inn),hiR);
+      const calmF=f=>x=>f(x)&&calmStop(x);
+      let pick=(q.avoidCrime?calmNear(calmF)||seq(calmF):null)||seq(f=>f);
       if(pick&&q.pets&&!pick.pet&&pick.lodge)notes.push(`No pet-friendly chain hotel is close enough to the end of day ${i+1}, so the overnight stop has other hotels; call ahead to ask about pets.`);
       if(pick){end=pick.pos;stops.push({pos:end,type:'overnight',sc:pick.sc||null,town:pick.town||null,lodge:pick.lodge||0,pet:pick.pet||0,lat:pick.lat,lon:pick.lon,day:i});if(!pick.lodge)notes.push(`No hotels are listed near the end of day ${i+1}; book lodging ahead.`);else if(q.ev&&!pick.sc)notes.push(`No Supercharger near the end of day ${i+1}; plan to charge overnight where you stay.`)}
       else{if(q.avoidCrime)end=calmPos(rt,end,Math.max(floor,end-45*60),hi);const c=coordAt(rt,end);stops.push({pos:end,type:'overnight',lat:c.lat,lon:c.lon,day:i,remote:true});
@@ -1847,7 +1856,7 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
   // charging stops for an electric vehicle (each day starts with a full charge)
   // Each day starts at about 90% (charged overnight) and each Supercharger stop charges to about 80%. Plan every hop to arrive with about 20% left,
   // and only pick a charger when another one further on (or the day's end) can still be reached on the same charge, in case that charger is down.
-  const evTight=[],evNoBk=[],R0=q.range,calm=x=>!q.avoidCrime||!((crimeAt(x.s.lon,x.s.lat)||{}).rate>=HIGH_CRIME);
+  const evTight=[],evNoBk=[],R0=q.range,calm=x=>!q.avoidCrime||!((crimeAt(x.s.lon,x.s.lat)||{}).rate>=STOP_CRIME);
   if(q.ev)for(const d of days){let last=cd[idxAt(ct,d.p0)],fresh=true;const endKm=cd[idxAt(ct,d.p1)];
     for(let n=0;n<80;n++){const sp=fresh?.9:.8,hop=(sp-.2)*R0,reach=(sp-.07)*R0;if(endKm-last<=hop)break;
       const inr=rsc.filter(x=>x.km>last+R0*.12&&x.km<=last+hop&&x.pos<d.p1-900),pool=inr.some(calm)?inr.filter(calm):inr;
@@ -1871,9 +1880,10 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
   let added=0;const blocked=new Set();for(let n=0;n<60;n++){const g=gaps().find(g=>!blocked.has(g.a+':'+g.b));if(!g)break;if(extra==null?g.b-g.a<=3*3600:added>=extra)break;
     if(g.b-g.a<40*60){notes.push(`Only ${added} of the ${extra} extra stops fit; more would leave stretches under 20 minutes.`);break}
     const mid=(g.a+g.b)/2,inG=m=>places.filter(x=>x.pos>=g.a+m&&x.pos<=g.b-m&&!stops.some(s=>Math.abs(s.pos-x.pos)<60));
-    const c=inG(35*60).length?inG(35*60):inG(20*60);
+    let c=inG(35*60).length?inG(35*60):inG(20*60);
+    if(q.avoidCrime){const cc=[inG(35*60),inG(20*60)].map(a=>a.filter(calmStop)).find(a=>a.length);if(cc)c=cc}
     if(!c.length){blocked.add(g.a+':'+g.b);if(g.b-g.a>3*3600)notes.push(`A ${dur(g.b-g.a)} stretch on day ${g.day+1} has no exit with food or gas, rest area or service plaza for a break${places.length?'':' (stop data could not be loaded)'}; stop at a rest area if you need one.`);continue}
-    const x=c.reduce((b,x)=>Math.abs(x.pos-mid)/3600+x.w<Math.abs(b.pos-mid)/3600+b.w?x:b);
+    const bs=x=>Math.abs(x.pos-mid)/3600+x.w+(q.avoidCrime?crPen(x.cr):0),x=c.reduce((b,x)=>bs(x)<bs(b)?x:b);
     stops.push({pos:x.pos,type:'break',sc:x.sc||null,town:x.town||null,lat:x.lat,lon:x.lon,day:g.day});added++}
   stops.sort((a,b)=>a.pos-b.pos);
   // timeline: when you pass each point along the route
@@ -1888,7 +1898,7 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
   return{rt,days,stops,segs,etaAt,arrive,tzD,N,probs,notes,T,leave:L0}}
 /* move a stop within [lo,hi] (route seconds) away from high-crime counties, as close to p as possible */
 function calmPos(rt,p,lo,hi){if(!CNTY)return p;const cands=[];for(let x=lo;x<=hi;x+=300)cands.push(x);cands.sort((a,b)=>Math.abs(a-p)-Math.abs(b-p));
-  for(const x of cands){const c=coordAt(rt,x),cr=crimeAt(c.lon,c.lat);if(!cr||cr.rate==null||cr.rate<HIGH_CRIME)return x}return p}
+  for(const x of cands){const c=coordAt(rt,x),cr=crimeAt(c.lon,c.lat);if(!cr||cr.rate==null||cr.rate<STOP_CRIME)return x}return p}
 /* weather, alerts, darkness and crime along a schedule */
 function evalPts(rt){if(rt._ev)return rt._ev;const {ct}=cumOf(rt),T=ct[ct.length-1],n=Math.max(4,Math.ceil(T/2700)),out=[];
   for(let j=0;j<=n;j++){const pos=T*j/n,c=coordAt(rt,pos);out.push({pos,lat:c.lat,lon:c.lon,k:c.lat.toFixed(2)+','+c.lon.toFixed(2),km:cumOf(rt).cd[c.k]*1000})}return rt._ev=out}
@@ -1900,8 +1910,10 @@ function evalSched(sc,q){const pts=evalPts(sc.rt).map(p=>({...p,eta:sc.etaAt(p.p
     if(isDark(p.lat,p.lon,p.eta))dark++;const cr=crimeAt(p.lon,p.lat);if(cr&&cr.rate>=HIGH_CRIME)crime++;
     h.filter(x=>x.s>=2).forEach(x=>hz.push({t:x.t,s:x.s,p,hist:!!x.hist}))});
   const step=sc.T/3600/(pts.length-1);
-  return{pts,wx,dark:dark*step,crime:crime*step,hazH:bad*step,alerts:al.size,crimeOn:!!CNTY,hist:hist/pts.length,miss:miss/pts.length,hz,
-    score:wx+(q.avoidDark?2:.3)*dark*step+(q.avoidCrime?1.5:.4)*crime*step+sc.T/3600*.15}}
+  // where you stop counts far more than what you drive through (overnights most)
+  let stopCr=0,stopHi=0;if(CNTY)(sc.stops||[]).forEach(s=>{const cr=crimeAt(s.lon,s.lat),v=cr?cr.rate:null;stopCr+=crPen(v)*(s.type==='overnight'?2:1);if(v!=null&&v>=STOP_CRIME)stopHi++});
+  return{pts,wx,dark:dark*step,crime:crime*step,stopCr,stopHi,hazH:bad*step,alerts:al.size,crimeOn:!!CNTY,hist:hist/pts.length,miss:miss/pts.length,hz,
+    score:wx+(q.avoidDark?2:.3)*dark*step+(q.avoidCrime?.6:.4)*crime*step+(q.avoidCrime?3:0)*stopCr+sc.T/3600*.15}}
 const dayOf=(sc,eta)=>Math.max(0,sc.days.findIndex(d=>eta<=d.end+60e3));
 
 /* the public router often returns a single route for long trips, so also try going around
@@ -1964,7 +1976,7 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   let best=[...ok].sort((a,b)=>a.rt.dur-b.rt.dur)[0],why=null;
   if(q.avoidWx||q.avoidCrime||q.avoidDark){const b0=best.rt.dur;
     const better=ok.filter(s=>s!==best&&s.rt.dur<=b0*1.12&&s.ev.score<best.ev.score-1.5).sort((a,b)=>a.ev.score-b.ev.score)[0];
-    if(better){why=(`Suggested the route ${better.rt.label} over the slightly faster route ${best.rt.label} because it has less ${[q.avoidWx&&better.ev.wx<best.ev.wx?'bad weather':'',q.avoidCrime&&better.ev.crime<best.ev.crime?'driving through high-crime counties':'',q.avoidDark&&better.ev.dark<best.ev.dark?'driving after dark':''].filter(Boolean).join(' and ')||'risk'}.`);best=better}}
+    if(better){why=(`Suggested the route ${better.rt.label} over the slightly faster route ${best.rt.label} because it has less ${[q.avoidWx&&better.ev.wx<best.ev.wx?'bad weather':'',q.avoidCrime&&better.ev.stopHi<best.ev.stopHi?'stops in high-crime counties':q.avoidCrime&&better.ev.crime<best.ev.crime?'driving through high-crime counties':'',q.avoidDark&&better.ev.dark<best.ev.dark?'driving after dark':''].filter(Boolean).join(' and ')||'risk'}.`);best=better}}
   return finishPlan(base,best,say,why)}
 /* finish a plan on the chosen route: departure times, stop names and notes */
 async function finishPlan(base,pick,say,why){const {q,ok}=base,filled=base.filled.slice(),notes=base.notes.slice();if(why)notes.push(why);let best=pick;
@@ -1980,7 +1992,7 @@ async function finishPlan(base,pick,say,why){const {q,ok}=base,filled=base.fille
   if(shifted){const d=shifted.to.days[0].date!==shifted.from.days[0].date;notes.push(`${d?`Leaving ${fD(shifted.to.days[0].start,q.o.tz)} instead of ${fD(shifted.from.days[0].start,q.o.tz)}`:'Adjusted departure times'} to avoid forecast weather.`)}
   // stop names
   say('Naming stops…');await pool(best.stops,3,async s=>{s.name=s.sc?`${s.sc.n} Supercharger`:s.town?await townName(s.town):`Near ${(await placeName(s.lat,s.lon))||U.dist(cumOf(best.rt).cd[coordAt(best.rt,s.pos).k]*1000)+' along the route'}`});
-  if(q.avoidCrime&&CNTY)best.stops.forEach(s=>{const cr=crimeAt(s.lon,s.lat);if(cr&&cr.rate>=HIGH_CRIME)notes.push(`${s.name} is in ${cr.name}, a high-crime county; no lower-crime spot was close enough.`)});
+  if(q.avoidCrime&&CNTY)best.stops.forEach(s=>{const cr=crimeAt(s.lon,s.lat);if(cr&&cr.rate>=STOP_CRIME)notes.push(`${s.name} is in ${cr.name}, which has ${cr.rate.toLocaleString()} violent crimes per 100,000 people a year (the US county median is about 205); no lower-crime ${s.type==='overnight'?'town with hotels':'stop'} was close enough.`)});
   if(q.leaveAuto)filled.unshift(`Leave on ${fD(best.days[0].start,best.days[0].tz)}, the latest day that still gets you there by ${fD(zonedToUtc(q.arrive+'T12:00',best.tzD),best.tzD)}`);
   if(q.arrive&&!q.leaveAuto){const sp=dayDiff(localDate(best.arrive,best.tzD),q.arrive);if(sp>0)notes.push(`You’ll arrive ${sp} day${sp>1?'s':''} before your arrive-by date, so you have room for rest days or a later start.`)}
   if(q.avoidDark&&best.ev.dark>.1)notes.push(`About ${dur(best.ev.dark*3600)} of driving is still after dark.`);
