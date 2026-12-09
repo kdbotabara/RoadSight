@@ -1820,8 +1820,8 @@ function stopPlaces(rt,q){const out=[],T=rt._towns||[];
   if((q.ev&&q.mid)||!rt._towns)scAlong(rt).forEach(x=>{const nb=T.filter(t=>t.lodge&&hav(t.lat,t.lon,x.s.lat,x.s.lon)<2.5),lodge=nb.reduce((a,t)=>a+t.lodge,0),pet=nb.reduce((a,t)=>a+(t.pet||0),0);
     out.push({pos:x.pos,km:x.km,lat:x.s.lat,lon:x.s.lon,sc:x.s,kind:'sc',lodge,pet,w:q.ev?0:.05})});
   if(q.avoidCrime)out.forEach(x=>{const c=crimeAt(x.lon,x.lat);x.cr=c?c.rate:null});
-  // overnight stops only, for an EV: the nearest Supercharger to each town, to drive over and charge from the hotel
-  if(q.ev&&!q.mid){const S2=scAlong(rt);out.forEach(x=>{if(x.sc)return;let b=null,bd=1e9;for(const y of S2){if(Math.abs(y.pos-x.pos)>1800)continue;const d=hav(x.lat,x.lon,y.s.lat,y.s.lon);if(d<bd){bd=d;b=y.s}}if(b){x.scNear=b;x.scKm=bd}})}
+  // for an EV: the nearest Supercharger to each town, to drive over and charge from the hotel overnight
+  if(q.ev){const S2=scAlong(rt);out.forEach(x=>{if(x.sc)return;let b=null,bd=1e9;for(const y of S2){if(Math.abs(y.pos-x.pos)>1800)continue;const d=hav(x.lat,x.lon,y.s.lat,y.s.lon);if(d<bd){bd=d;b=y.s}}if(b){x.scNear=b;x.scKm=bd}})}
   return out.sort((a,b)=>a.pos-b.pos)}
 /* one candidate schedule on one route. opt.offs: start-time shift in hours per day; opt.shift: days later */
 function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o.tz,probs=[],notes=[];const offs=opt.offs||[],shift=opt.shift||0,L0=opt.leave||q.leave;
@@ -1845,8 +1845,8 @@ function schedule(rt,q,opt={}){const {cd,ct}=cumOf(rt),T=ct[ct.length-1],tz0=q.o
       // so a second pass lets a day run up to 10% over (never past daylight with avoid-darkness) to reach a real town
       const floor=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*.97),hi=Math.min(end+15*60,pos+cap,T-1800);
       const floorR=Math.max(pos+1800,T-(N-1-i)*q.maxH*3600*1.1),hiR=Math.min(end+45*60,pos+(q.avoidDark?cap:cap*1.1),T-1800);
-      const near=(lo,score,f,top=hi)=>{const c=places.filter(x=>x.pos>=lo&&x.pos<=top&&f(x));return c.length?c.reduce((b,x)=>score(x)<score(b)?x:b):null};
-      const evPen=x=>!q.ev?0:q.mid?(x.sc?0:.6):x.sc?0:x.scKm==null?.9:x.scKm<=3?0:x.scKm<=8?.15:x.scKm<=20?.4:.9;
+      const near=(lo,score,f,top=hi)=>{const c=places.filter(x=>x.pos>=lo&&x.pos<=top&&!(x.sc&&rt._towns)&&f(x));return c.length?c.reduce((b,x)=>score(x)<score(b)?x:b):null};
+      const evPen=x=>!q.ev||x.sc?0:x.scKm==null?.9:x.scKm<=3?0:x.scKm<=8?.15:x.scKm<=20?.4:.9;
       const sc0=x=>Math.abs(x.pos-end)/3600+evPen(x)-Math.min(x.lodge||0,6)*.04-(q.pets?Math.min(x.pet||0,3)*.08:0)+(q.avoidCrime?crPen(x.cr):0),inn=x=>x.lodge>0,pet=x=>x.pet>0,any=()=>true;
       const tryAll=f=>near(Math.max(floor,end-90*60),sc0,f)||near(Math.max(floor,end-3*3600),sc0,f)||near(Math.max(floor,pos+cap*.4),sc0,f),
         tryLoose=f=>near(Math.max(floorR,end-3*3600),sc0,f,hiR)||near(Math.max(floorR,pos+cap*.4),sc0,f,hiR);
