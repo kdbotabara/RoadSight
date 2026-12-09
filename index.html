@@ -51,6 +51,13 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .inc{width:26px;height:26px}.inc.cone,.inc.closed,.inc.jam{border-radius:50%;box-shadow:0 1px 3px #0006}.inc svg{width:100%;height:100%;display:block}
 @media(prefers-reduced-motion:no-preference){.inc.pulse::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #c0261b;animation:pl 1.6s ease-out infinite}@keyframes pl{to{transform:scale(1.8);opacity:0}}}
 .inc{position:relative}
+.gpsctl a.gpsb{display:flex;align-items:center;justify-content:center;color:#333}.gpsctl a.gpsb.follow{color:#1a73e8}.gpsctl a.gpsb.on{color:#1a73e8;opacity:.75}
+.gpsctl a.gpsb.wait svg{animation:gpsw 1.2s ease-in-out infinite}@keyframes gpsw{50%{opacity:.3}}
+.gpsmsg{position:absolute;left:calc(100% + 8px);top:0;width:max-content;max-width:240px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 2px 6px #0002}
+.gpsdot{position:relative;width:22px;height:22px}.gpsdot i{position:absolute;inset:4px;border-radius:50%;background:#1a73e8;border:2.5px solid #fff;box-shadow:0 1px 4px #0006}
+.gpsdot::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:#1a73e833;animation:gpsp 2s ease-out infinite}@keyframes gpsp{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.4);opacity:0}}
+.gpsdot.dir::after{content:"";position:absolute;left:50%;top:50%;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid #1a73e8;transform:translate(-50%,-50%) rotate(var(--h)) translateY(-15px)}
+@media(prefers-reduced-motion:reduce){.gpsdot::before,.gpsctl a.gpsb.wait svg{animation:none}}
 .svm.one{padding:1px;border-radius:50%}.svm.pg.clu{padding-right:1px}.svm.pg.clu b{top:-7px;right:-9px}.svm.clu{position:relative;padding-right:14px}.svm.clu b{position:absolute;top:-8px;right:-8px;min-width:18px;padding:0 4px;border-radius:9px;background:#1f5f99;color:#fff;border:1.5px solid #fff;font:700 11px/15px Overpass,system-ui,sans-serif;text-align:center;box-shadow:0 1px 2px #0005}
 .inc.clu b{position:absolute;top:-7px;right:-10px;min-width:18px;padding:0 4px;border-radius:9px;background:#a34f00;color:#fff;border:1.5px solid #fff;font:700 11px/15px Overpass,system-ui,sans-serif;text-align:center;box-shadow:0 1px 2px #0005}.swc svg{width:16px;height:16px;display:block}
 #map .crctl{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px #0002;max-width:250px;font:13px/1.4 Overpass,system-ui,sans-serif}
@@ -893,6 +900,47 @@ function adviceHTML(i,r,x){const a=S.stops[i],b=S.stops[i+1],tzA=a.tz,A=ALT[r.al
 /* ---------- wildfires: national interagency incident feed (NIFC WFIGS, current incidents) ---------- */
 const FIRE_URL='https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0/query';
 const FIRE_KM=40;const FIRE_SVG=a=>`<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11.5" fill="${a?'#d9480f':'#8a8f96'}" stroke="#fff" stroke-width="2"/><path d="M13.4 5.5c.6 3-2.6 4.2-2.6 7.2 0 1 .5 1.8 1.2 2.2-.2-1.6.9-2.6 1.7-3.4.4 1.5 2.2 2.3 2.2 4.1 0 1.8-1.5 3.2-3.4 3.2s-4-1.6-4-4.2c0-3.6 3.4-5.7 4.9-9.1Z" fill="#fff"/></svg>`;
+/* ---------- my location: a GPS-style dot that follows you ----------
+   Uses the browser's location (it asks the first time). Nothing is saved or sent anywhere; the dot is only drawn on this map.
+   Button: off -> on and following you; dragging the map stops following; tap to recenter; tap again to turn it off. */
+let gpsCtl=null,gpsWatch=null,gpsMk=null,gpsAcc=null,gpsFollow=false,gpsFix=null,gpsMsg='',gpsFirst=true;
+const GPS_SVG='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+function gpsInit(){const C8=L.Control.extend({options:{position:'topleft'},onAdd(){const d=L.DomUtil.create('div','leaflet-bar gpsctl');L.DomEvent.disableClickPropagation(d);
+    d.addEventListener('click',e=>{if(!e.target.closest('a'))return;e.preventDefault();
+      if(gpsWatch==null)gpsStart();else if(!gpsFollow&&gpsFix){gpsFollow=true;map.setView([gpsFix.lat,gpsFix.lon],Math.max(map.getZoom(),13));gpsRender()}else gpsStop()});return d}});
+  gpsCtl=new C8().addTo(map);map.on('dragstart',()=>{if(gpsFollow){gpsFollow=false;gpsRender()}});gpsRender();
+  // turned on last time and the browser still allows it: start again without asking
+  if(store.get('rt.gps',false)&&navigator.permissions)navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')gpsStart(true)}).catch(()=>{})}
+function gpsRender(){if(!gpsCtl)return;const on=gpsWatch!=null,st=!on?'off':!gpsFix?'wait':gpsFollow?'follow':'on';
+  const tip={off:'Show my location',wait:'Finding your location…',follow:'Following your location (tap to turn off)',on:'Show my location again'}[st];
+  gpsCtl.getContainer().innerHTML=`<a href="#" role="button" class="gpsb ${st}" title="${tip}" aria-label="${tip}" aria-pressed="${on}">${GPS_SVG}</a>${gpsMsg?`<div class="gpsmsg" role="status">${esc(gpsMsg)}</div>`:''}`}
+function gpsStart(quiet){gpsMsg='';
+  if(!('geolocation' in navigator)){gpsMsg='This browser can’t share your location.';gpsRender();return}
+  if(!window.isSecureContext){gpsMsg='Location only works when the page is opened over https.';gpsRender();return}
+  gpsFollow=true;gpsFirst=true;store.set('rt.gps',true);
+  gpsWatch=navigator.geolocation.watchPosition(gpsOnFix,err=>{
+    if(err.code===1){gpsMsg=quiet?'':'Location is blocked for this site. Allow it in the browser’s site settings to see where you are.';gpsStop(true)}
+    else{gpsMsg=gpsFix?'':'Can’t get your location right now. Still trying…';gpsRender()}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+  gpsRender()}
+function gpsStop(keepMsg){if(gpsWatch!=null)navigator.geolocation.clearWatch(gpsWatch);gpsWatch=null;gpsFix=null;gpsFollow=false;if(!keepMsg)gpsMsg='';store.set('rt.gps',false);
+  if(gpsMk){map.removeLayer(gpsMk);gpsMk=null}if(gpsAcc){map.removeLayer(gpsAcc);gpsAcc=null}gpsRender()}
+function gpsOnFix(pos){const c=pos.coords,ll=[c.latitude,c.longitude],had=!!gpsFix;
+  gpsFix={lat:c.latitude,lon:c.longitude,acc:c.accuracy||0,head:c.heading,speed:c.speed,t:pos.timestamp};gpsMsg='';
+  const moving=c.heading!=null&&!isNaN(c.heading)&&(c.speed||0)>1;   // a direction only while actually moving (about 2 mph or more)
+  const html=`<div class="gpsdot${moving?' dir':''}"${moving?` style="--h:${Math.round(c.heading)}deg"`:''}><i></i></div>`;
+  if(!gpsMk)gpsMk=L.marker(ll,{icon:L.divIcon({className:'',html,iconSize:[22,22],iconAnchor:[11,11]}),zIndexOffset:2000,keyboard:false,interactive:true})
+      .bindTooltip(()=>gpsTip()).addTo(map);
+  else{gpsMk.setLatLng(ll);gpsMk.setIcon(L.divIcon({className:'',html,iconSize:[22,22],iconAnchor:[11,11]}))}
+  if(c.accuracy&&c.accuracy<5000){if(!gpsAcc)gpsAcc=L.circle(ll,{radius:c.accuracy,color:'#1a73e8',weight:1,opacity:.5,fillColor:'#1a73e8',fillOpacity:.12,interactive:false}).addTo(map);else{gpsAcc.setLatLng(ll);gpsAcc.setRadius(c.accuracy)}}
+  else if(gpsAcc){map.removeLayer(gpsAcc);gpsAcc=null}
+  if(gpsFollow){if(gpsFirst){gpsFirst=false;map.setView(ll,Math.max(map.getZoom(),13))}else map.panTo(ll,{animate:true,duration:.5})}
+  if(!had)gpsRender()}
+/* how precise the fix is, and how far you are from the planned route */
+function gpsTip(){const f=gpsFix;if(!f)return'You are here';let best=null;
+  R.forEach((r,i)=>{if(!r||!r.coords||!r.rk||!C.route[r.rk])return;const d=routeDist(r,f.lat,f.lon);if(!best||d.off<best.off)best={...d,i}});
+  const acc=f.acc?`within about ${U.dist(Math.max(f.acc,5))}`:'';
+  const where=!best?'':best.off<.3?`On your route, leg ${best.i+1}, ${U.dist(best.km*1000)} in`:`About ${U.dist(best.off*1000)} from your route (leg ${best.i+1})`;
+  return`<b>You are here</b>${acc?`<br><span class="mute">${acc}</span>`:''}${where?`<br>${esc(where)}`:''}`}
 function routeDist(r,lat,lon){const c=r.coords,{cd,ct}=routeCum(r.rk),kx=111.32*Math.cos(lat*Math.PI/180),ky=110.57;let bd=1e9,bk=1,bq=0;
   for(let k=1;k<c.length;k++){const [ax,ay]=c[k-1],[bx,by]=c[k];const px=(lon-ax)*kx,py=(lat-ay)*ky,dx=(bx-ax)*kx,dy=(by-ay)*ky,L2=dx*dx+dy*dy,q=L2?Math.max(0,Math.min(1,(px*dx+py*dy)/L2)):0,d=Math.hypot(px-q*dx,py-q*dy);if(d<bd){bd=d;bk=k;bq=q}}
   return{off:bd,km:cd[bk-1]+(cd[bk]-cd[bk-1])*bq,t:ct[bk-1]+(ct[bk]-ct[bk-1])*bq}}
@@ -1273,7 +1321,7 @@ function useTiles(n){if(tl)map.removeLayer(tl);if(n>=TILES.length)return;let bad
   tl=L.tileLayer(TILES[n][0],{maxZoom:17,attribution:TILES[n][1]}).addTo(map);
   tl.on('tileload',()=>good++);tl.on('tileerror',()=>{if(++bad>=4&&!good)useTiles(n+1)});}
 function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map unavailable (could not load the map library).';return}
-  if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);wzLayer=L.layerGroup();fxInit();sevInit();crimeInit()}
+  if(!map){map=L.map('map',{zoomControl:true}).setView([39,-98],4);useTiles(0);layer=L.layerGroup().addTo(map);wzLayer=L.layerGroup();fxInit();sevInit();crimeInit();gpsInit()}
   layer.clearLayers();wzLayer.clearLayers();wzPts=[];syncWzLayer();const b=[];const pts=S.stops.filter(s=>s.lat!=null);$('#mapnote').style.display=pts.length?'none':'grid';
   R.forEach((r,i)=>{const A=r&&ALT[r.altKey];(A?.routes||[]).forEach((o,k)=>{const on=altShow===i+':'+k;
       L.polyline(o.coords.map(c=>[c[1],c[0]]),{color:'#fff',weight:on?9:7,opacity:.9}).addTo(layer);
