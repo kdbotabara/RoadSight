@@ -38,6 +38,9 @@ header .btn{background:transparent;color:#f3f1ea;border-color:#5b6068}
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;align-items:start}
 #strip{padding:20px max(3vw,16px) 60px}
 #mapwrap{position:sticky;top:0;height:100vh;border-left:1px solid var(--line);background:var(--chip)}
+/* on wide screens the header stays at the top while the page scrolls; the map sits just below it, and anything scrolled
+   into view (a stop clicked on the map, a leg) lands below it rather than behind it. --hdrH is the header's height. */
+@media(min-width:901px){header{position:sticky;top:0;z-index:1100}#mapwrap{top:var(--hdrH,0px)}html{scroll-padding-top:var(--hdrH,0px)}}
 #map{position:absolute;inset:0}
 #fxkey{position:absolute;left:10px;bottom:24px;z-index:800;background:color-mix(in srgb,var(--paper) 92%,transparent);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:min(320px,calc(100% - 20px));font-size:13px;display:flex;flex-wrap:wrap;gap:4px 12px;box-shadow:0 4px 14px #0002}
 #fxkey[hidden]{display:none}.fxh{display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%}
@@ -1397,7 +1400,7 @@ const TILES=[
 /* wide screens: the map column fills exactly the visible window below the header (which scrolls away),
    so the whole map, including the legend at its foot, is always in view. Phones and tablets keep their CSS height. */
 let mapFitH=0,mapFitT=0;
-function fitMapHeight(){const w=$('#mapwrap');if(!w)return;if(innerWidth<=900){if(mapFitH){w.style.height='';mapFitH=0;if(map)map.invalidateSize({pan:false})}return}
+function fitMapHeight(){const w=$('#mapwrap');if(!w)return;document.documentElement.style.setProperty('--hdrH',Math.round($('header').getBoundingClientRect().height)+'px');if(innerWidth<=900){if(mapFitH){w.style.height='';mapFitH=0;if(map)map.invalidateSize({pan:false})}return}
   const top=Math.max(0,$('header').getBoundingClientRect().bottom),h=Math.round(innerHeight-top);if(h===mapFitH)return;
   mapFitH=h;w.style.height=h+'px';clearTimeout(mapFitT);mapFitT=setTimeout(()=>{if(map)map.invalidateSize({pan:false})},120)}
 addEventListener('scroll',()=>requestAnimationFrame(fitMapHeight),{passive:true});addEventListener('resize',fitMapHeight);
