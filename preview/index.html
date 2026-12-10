@@ -168,7 +168,8 @@ details pre{white-space:pre-wrap;font:13px/1.45 Overpass,sans-serif;margin:8px 0
 .mute{color:var(--mute);font-size:14px}
 .trip{background:var(--road);color:#f3f1ea;border-radius:10px;padding:14px;margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .trip .lnk{color:#ffd75e}
-.cost{margin:-2px 0 10px;font-size:14px}.cost b{font-size:16px}
+.facts .fc{grid-column:1/-1;display:flex;gap:6px 16px;align-items:center;flex-wrap:wrap}.facts .fc>div{flex:none;padding:0;background:none;border-radius:0}.facts .fc b{color:var(--ink);font-size:20px}
+.facts .fc p{margin:0;flex:1 1 240px;font-size:13px;color:var(--mute)}.facts .fc p .mute{color:var(--mute)}
 button.lnk{background:none;border:0;padding:0;margin:0 0 0 4px;color:var(--link,#1f5f99);text-decoration:underline;cursor:pointer;font:inherit;min-height:0}
 .pveh .seg button{min-width:96px}
 #pqFuel,#vdFuel{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
@@ -1258,7 +1259,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   else if(r.gap!=null)h+=`<p class="mute">Time at ${esc(short(a.name))} before this leg: ${dur(r.gap/1000)}.</p>`;
   h+=`<div class="facts"><div><span>Depart</span><b title="${esc(fDT(r.start,tzA))}">${fT(r.start,tzA)}</b><span>${fD(r.start,tzA)}</span></div>
    <div><span>Drive time</span><b>${dur(r.dur)}</b><span>without stops</span></div><div><span>Distance</span><b>${U.dist(r.dist)}</b><span>by road</span></div>
-   <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div>${costHTML(r)}<!--ADV-->`;
+   <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div>${costCard(r)}</div><!--ADV-->`;
   h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=spotName(p);const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
     const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
     if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.nous?'No NWS forecast here (US only)':p.miss?'Forecast didn’t load':'<span class="spin" aria-hidden="true"></span>Loading…'}</div></div>`;
@@ -1319,7 +1320,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   if(r.miss)chips.push('<span class="chip">Weather didn’t load</span>');else if(r.hist){const o=legOutlook(r);chips.push(`<span class="chip hchip">${o&&!o.none?'Outlook: '+esc(olShort(o)):'Past years only'}, not a forecast</span>`)}else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
   if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
   const ad=r.adv||{cls:'ok',head:'Good to go'};
-  mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
+  mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${costMini(r)}${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
     ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}">${legLoading(r)&&ad.cls==='na'?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
   h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
   el.innerHTML=h}
@@ -1357,11 +1358,15 @@ const econTxt=v=>v.type==='ev'?`${units==='imperial'?(v.eff||EFF_TYP).toFixed(1)
   :`${units==='imperial'?(v.mpg||MPG_TYP)+' mpg':(235.215/(v.mpg||MPG_TYP)).toFixed(1)+' L/100 km'}${v.mpg?'':', typical car'}`;
 const vehTxt=v=>v.type==='ev'?`Electric · ${econTxt(v)}`:v.fuel==='diesel'?`Diesel · ${econTxt(v)}`:`Gas · ${econTxt(v)} · ${v.fuel||'regular'}`;
 const weekTxt=()=>PRICES?.week?fmt(Date.parse(PRICES.week+'T12:00:00Z'),'UTC',{month:'short',day:'numeric'}):'';
+function costCard(r){const rt=C.route[r.rk];if(!rt)return'';const ok=costData(),c=ok&&costOf(rt,VEH),lbl=VEH.type==='ev'?'Charging':'Fuel';
+  if(!c)return`<div class="fc"><div><span>${lbl} (estimate)</span><b>${costWanted==='failed'?'–':'…'}</b></div><p>${costHTML(r,true)}</p></div>`;
+  return`<div class="fc"><div><span>${lbl} (estimate)</span><b>≈ ${money(c.cost)}</b></div><p>${costHTML(r,true)}</p></div>`}
+const costMini=r=>{const c=PRICES&&CNTY&&costOf(C.route[r.rk],VEH);return c?`<span>≈ ${money(c.cost)} ${VEH.type==='ev'?'charging':'fuel'}</span>`:''};
 function costHTML(r){const rt=C.route[r.rk];if(!rt)return'';const ok=costData(),c=ok&&costOf(rt,VEH),ch=' <button type="button" class="lnk" data-veh="1">Change vehicle</button>';
-  if(!c)return costWanted==='failed'?`<p class="cost mute">Fuel prices couldn’t be loaded, so there’s no cost estimate.${ch}</p>`:`<p class="cost mute"><span class="spin" aria-hidden="true"></span>Estimating ${VEH.type==='ev'?'charging':'fuel'} cost…</p>`;
-  if(c.kind==='ev')return`<p class="cost"><b>≈ ${money(c.cost)}</b> to charge · ${Math.round(c.kwh)} kWh at ${c.own?'your':'about'} $${c.rate.toFixed(2)}/kWh${c.own?'':' fast charging'} <span class="mute">(about ${money(c.home)} at average home or hotel electricity prices · ${esc(econTxt(VEH))})</span>${ch}</p>`;
+  if(!c)return costWanted==='failed'?`Fuel prices couldn’t be loaded, so there’s no cost estimate.${ch}`:`<span class="spin" aria-hidden="true"></span>Estimating ${VEH.type==='ev'?'charging':'fuel'} cost…`;
+  if(c.kind==='ev')return`${Math.round(c.kwh)} kWh at ${c.own?'your':'about'} $${c.rate.toFixed(2)}/kWh${c.own?'':' fast charging'} <span class="mute">(about ${money(c.home)} at average home or hotel electricity prices · ${esc(econTxt(VEH))})</span>${ch}`;
   const lo=Math.min(...c.areas.map(a=>a.p)),hi=Math.max(...c.areas.map(a=>a.p)),rng=c.areas.length>1&&hi-lo>=.005?ppuTxt(lo).replace(/\/.*$/,'')+'–'+ppuTxt(hi):ppuTxt(c.ppg);
-  return`<p class="cost"><b>≈ ${money(c.cost)}</b> for ${esc(VEH.fuel||'regular')} · ${volTxt(c.gal)} at ${c.own?'your':'about'} ${rng} <span class="mute">(${c.own?'':esc(c.areas.map(a=>a.n).join(', '))+(c.areas.length>1?' averages':' average')+', week of '+weekTxt()+' · '}${esc(econTxt(VEH))})</span>${ch}</p>`}
+  return`${volTxt(c.gal)} of ${esc(VEH.fuel||'regular')} at ${c.own?'your':'about'} ${rng} <span class="mute">(${c.own?'':esc(c.areas.map(a=>a.n).join(', '))+(c.areas.length>1?' averages':' average')+', week of '+weekTxt()+' · '}${esc(econTxt(VEH))})</span>${ch}`}
 function tripCostHTML(ok){if(!costData())return'';const cs=ok.map(r=>costOf(C.route[r.rk],VEH));if(cs.some(c=>!c))return'';const tot=cs.reduce((a,c)=>a+c.cost,0);
   return`<div><span>${VEH.type==='ev'?'Charging':'Fuel'} (estimate)</span><b>${money(tot)}</b><span>${esc(vehTxt(VEH))} · <button type="button" class="lnk" data-veh="1">change</button></span></div>`}
 /* the vehicle dialog */
