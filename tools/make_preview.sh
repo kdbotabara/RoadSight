@@ -11,11 +11,12 @@ mkdir -p preview
 git show "$br:index.html" \
   | sed -e "s#fetch('climate.bin.gz'#fetch('../climate.bin.gz'#" \
         -e "s#fetch('places.tsv.gz'#fetch('../places.tsv.gz'#" \
+        -e "s#getJSON('prices.json'#getJSON('../prices.json'#" \
         -e "s#getJSON('stops/index.json'#getJSON('../stops/index.json'#" \
         -e "s#getJSON(\`stops/#getJSON(\`../stops/#" \
         -e "s#<h1>RoadSight#<h1>RoadSight <small style=\"font-size:.45em;vertical-align:middle;background:\#f47b00;color:\#fff;padding:2px 8px;border-radius:9px\">Preview version: $br</small>#" \
   > preview/index.html
-for p in "../climate.bin.gz" "../places.tsv.gz" "../stops/index.json" "../stops/" "Preview version"; do
+for p in "../climate.bin.gz" "../places.tsv.gz" "../prices.json" "../stops/index.json" "../stops/" "Preview version"; do
   grep -q -- "$p" preview/index.html || { echo "preview build: '$p' not found; the app's file paths may have changed" >&2; exit 1; }
 done
 echo "preview/index.html built from $br ($(git rev-parse --short "$br"))"

@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Build prices.json: fuel and electricity prices for RoadSight's trip cost estimates.
+
+    python3 tools/build_prices.py prices.json
+
+Downloads, from the U.S. Energy Information Administration (public, no key needed):
+  - weekly average retail prices (dollars per gallon) for regular, midgrade and premium gasoline and
+    No. 2 diesel, for the U.S., each PADD region and sub-region, and the states EIA reports separately
+    https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epm0_pte_dpgal_w.htm
+  - monthly average residential electricity price by state (cents per kWh), Electric Power Monthly table 5.6.A
+    https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_6_a
+
+The typical public fast-charging rate is not published by EIA; FAST below is a planning figure from Paren's
+Q3 2026 report on Tesla Supercharger prices (non-member average; members paid about $0.40/kWh). Update it
+when a newer report is out.
+
+Run weekly (EIA publishes gasoline prices on Monday afternoons); the GitHub workflow .github/workflows/prices.yml
+does this automatically and commits the file when it changes.
+"""
+import datetime, io, json, sys, urllib.request
+
+FAST = {'rate': 0.57, 'member': 0.40, 'source': 'Paren, Q3 2026 report on Tesla Supercharger prices (non-member average)'}
+GAS = {'regular': 'EPMR', 'midgrade': 'EPMM', 'premium': 'EPMP', 'diesel': 'EPD2D'}
+# series names in EIA's sheets -> the area codes the app uses
+AREAS = [('U.S.', 'US'), ('New England (PADD 1A)', 'P1A'), ('Central Atlantic (PADD 1B)', 'P1B'), ('Lower Atlantic (PADD 1C)', 'P1C'),
+         ('East Coast', 'P1'), ('Midwest', 'P2'), ('Gulf Coast', 'P3'), ('Rocky Mountain', 'P4'),
+         ('West Coast (PADD 5) Except California', 'P5X'), ('West Coast', 'P5'),
+         ('California', 'CA'), ('Colorado', 'CO'), ('Florida', 'FL'), ('Massachusetts', 'MA'), ('Minnesota', 'MN'),
+         ('New York', 'NY'), ('Ohio', 'OH'), ('Texas', 'TX'), ('Washington', 'WA')]
+STATES = {'Alabama': 'AL', 'Alaska': 'AK', 'Arizona': 'AZ', 'Arkansas': 'AR', 'California': 'CA', 'Colorado': 'CO', 'Connecticut': 'CT',
+          'Delaware': 'DE', 'District of Columbia': 'DC', 'Florida': 'FL', 'Georgia': 'GA', 'Hawaii': 'HI', 'Idaho': 'ID', 'Illinois': 'IL',
+          'Indiana': 'IN', 'Iowa': 'IA', 'Kansas': 'KS', 'Kentucky': 'KY', 'Louisiana': 'LA', 'Maine': 'ME', 'Maryland': 'MD',
+          'Massachusetts': 'MA', 'Michigan': 'MI', 'Minnesota': 'MN', 'Mississippi': 'MS', 'Missouri': 'MO', 'Montana': 'MT',
+          'Nebraska': 'NE', 'Nevada': 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY',
+          'North Carolina': 'NC', 'North Dakota': 'ND', 'Ohio': 'OH', 'Oklahoma': 'OK', 'Oregon': 'OR', 'Pennsylvania': 'PA',
+          'Rhode Island': 'RI', 'South Carolina': 'SC', 'South Dakota': 'SD', 'Tennessee': 'TN', 'Texas': 'TX', 'Utah': 'UT',
+          'Vermont': 'VT', 'Virginia': 'VA', 'Washington': 'WA', 'West Virginia': 'WV', 'Wisconsin': 'WI', 'Wyoming': 'WY'}
+
+
+def get(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'RoadSight price builder'})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
+
+def area_of(name):
+    for prefix, code in AREAS:   # longest names first where they share a start (West Coast ... Except California)
+        if name.startswith(prefix + ' '):
+            return code
+    return None
+
+
+def gas_prices():
+    import xlrd
+    out, week = {}, None
+    for fuel, code in GAS.items():
+        b = xlrd.open_workbook(file_contents=get(f'https://www.eia.gov/dnav/pet/xls/PET_PRI_GND_A_{code}_PTE_DPGAL_W.xls'))
+        out[fuel] = {}
+        for sh in b.sheets():
+            if not sh.name.startswith('Data'):
+                continue
+            for c in range(1, sh.ncols):
+                name = str(sh.cell_value(2, c)).replace('Weekly ', '')
+                area = area_of(name)
+                if not area or area in out[fuel]:
+                    continue
+                # latest week with a value for this series
+                for r in range(sh.nrows - 1, 2, -1):
+                    v = sh.cell_value(r, c)
+                    if v != '':
+                        d = xlrd.xldate_as_datetime(sh.cell_value(r, 0), b.datemode).date()
+                        out[fuel][area] = round(float(v), 3)
+                        if area == 'US':
+                            week = max(week or d, d)
+                        break
+    return out, week
+
+
+def electricity():
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(get('https://www.eia.gov/electricity/monthly/xls/table_5_06_a.xlsx')), read_only=True, data_only=True)
+    rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    month = next((str(x) for r in rows[:6] for x in r if x and str(x).split(' ')[0] in
+                  ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')), '')
+    out, us = {}, None
+    for r in rows:
+        name = str(r[0] or '').strip()
+        if name in STATES and isinstance(r[1], (int, float)):
+            out[STATES[name]] = round(float(r[1]), 2)          # residential, latest month, cents per kWh
+        elif name.startswith('U.S. Total') and isinstance(r[1], (int, float)):
+            us = round(float(r[1]), 2)
+    return out, us, month
+
+
+def main(dest):
+    gas, week = gas_prices()
+    elec, elec_us, month = electricity()
+    for fuel in GAS:
+        if 'US' not in gas[fuel]:
+            sys.exit(f'no U.S. average for {fuel}; EIA may have changed its sheets')
+    if len(elec) < 50 or not elec_us:
+        sys.exit(f'only {len(elec)} states of electricity prices; EIA may have changed its table')
+    data = {'week': week.isoformat(), 'gas': gas, 'elecMonth': month, 'elec': elec, 'elecUS': elec_us, 'fast': FAST,
+            'source': 'U.S. Energy Information Administration (weekly retail fuel prices; Electric Power Monthly table 5.6.A)',
+            'built': datetime.date.today().isoformat()}
+    with open(dest, 'w') as f:
+        json.dump(data, f, separators=(',', ':'), sort_keys=True)
+    print(f'{dest}: fuel prices for the week of {week}, electricity for {month}; '
+          + ', '.join(f'{k} {len(v)} areas' for k, v in gas.items()))
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    main(sys.argv[1])

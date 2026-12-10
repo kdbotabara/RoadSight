@@ -166,7 +166,12 @@ details pre{white-space:pre-wrap;font:13px/1.45 Overpass,sans-serif;margin:8px 0
 .links a{font-size:14px;color:var(--info);padding:6px 0}
 .err{color:var(--bad);font-size:14px}
 .mute{color:var(--mute);font-size:14px}
-.trip{background:var(--road);color:#f3f1ea;border-radius:10px;padding:14px;margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.trip{background:var(--road);color:#f3f1ea;border-radius:10px;padding:14px;margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.trip .lnk{color:#ffd75e}
+.cost{margin:-2px 0 10px;font-size:14px}.cost b{font-size:16px}
+button.lnk{background:none;border:0;padding:0;margin:0 0 0 4px;color:var(--link,#1f5f99);text-decoration:underline;cursor:pointer;font:inherit;min-height:0}
+.pveh .seg button{min-width:96px}
+#pqFuel,#vdFuel{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
 .trip b{display:block;font-size:20px}.trip span{font-size:13px;color:#b9bcc2}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);max-width:520px;width:calc(100% - 32px)}
 #sharedBar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--sign) 22%,var(--paper));border:1px solid var(--sign);border-radius:10px;padding:10px 12px;margin:0 0 12px}
@@ -291,9 +296,14 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <div class="pr"><div class="pf"><label for="pqMin">Least driving a day <small>hours</small></label><input type="number" id="pqMin" min="0" max="16" step="0.5" placeholder="2" inputmode="decimal"></div><div class="pf"><label for="pqMax">Most driving a day <small>hours</small></label><input type="number" id="pqMax" min="0.5" max="16" step="0.5" placeholder="8" inputmode="decimal"></div></div>
     <label class="ck"><input type="checkbox" id="pqMid"> Plan stops between overnights <small class="mute">(breaks and EV charging; otherwise the plan has overnight stops only)</small></label>
     <div class="pf" id="pqStopsW" hidden><label for="pqStops">Number of stops <small>overnight, charging and breaks</small></label><input type="number" id="pqStops" min="0" max="40" step="1" placeholder="Choose for me" inputmode="numeric"></div>
-    <label class="ck"><input type="checkbox" id="pqEV"> I’m driving an electric vehicle</label>
+    <fieldset class="pveh"><legend>Vehicle</legend>
+      <div class="seg" id="pqVeh" role="group" aria-label="Vehicle type"><button type="button" data-vt="gas" aria-pressed="true">Gas</button><button type="button" data-vt="ev" aria-pressed="false">Electric</button></div>
+      <div class="pf" id="pqRangeW" hidden style="margin-top:12px"><label for="pqRange">Range on a full charge <small id="pqRangeU">miles</small></label><input type="number" id="pqRange" min="50" max="700" step="10" inputmode="numeric"><small class="mute">Uses Tesla Superchargers; many are open to other EVs. Without stops between overnights, overnight stops are chosen near one.</small></div>
+      <div class="pr" id="pqGasW" style="margin-top:12px"><div class="pf"><label for="pqMpg">Fuel economy <small id="pqMpgU">mpg</small></label><input type="number" id="pqMpg" min="1" max="200" step="0.5" placeholder="25" inputmode="decimal"></div><div class="pf"><label for="pqFuel">Fuel</label><select id="pqFuel"><option value="regular">Regular</option><option value="midgrade">Midgrade</option><option value="premium">Premium</option><option value="diesel">Diesel</option></select></div></div>
+      <p class="mute" style="margin:0;font-size:13px">Used to estimate fuel or charging cost. Leave fuel economy blank for a typical car (25 mpg).</p>
+    </fieldset>
     <label class="ck"><input type="checkbox" id="pqPets"> I’m traveling with pets <small class="mute">(overnight stops near pet-friendly hotels)</small></label>
-    <div class="pf" id="pqRangeW" hidden><label for="pqRange">Range on a full charge <small id="pqRangeU">miles</small></label><input type="number" id="pqRange" min="50" max="700" step="10" inputmode="numeric"><small class="mute">Uses Tesla Superchargers; many are open to other EVs. Without stops between overnights, overnight stops are chosen near one.</small></div>
+
     <fieldset><legend>Avoid</legend>
       <label class="ck"><input type="checkbox" id="pqWx"> Significant weather</label><label class="ck"><input type="checkbox" id="pqDark"> Driving in darkness</label><label class="ck"><input type="checkbox" id="pqCrime"> High-crime areas <small class="mute">(mainly where you stop)</small></label></fieldset>
     <p class="err" id="pqErr" role="alert"></p>
@@ -309,6 +319,19 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <input id="shareIn" readonly spellcheck="false">
     <p class="mute" id="shareNote"></p>
     <div class="links" style="justify-content:flex-end"><button class="btn" value="close">Close</button><button class="btn pri" type="button" id="shareCopy">Copy link</button></div>
+  </form>
+</dialog>
+<dialog id="vehDlg" aria-labelledby="vehTitle">
+  <form method="dialog">
+    <h2 id="vehTitle" style="margin-top:0">Your vehicle</h2>
+    <p class="mute">Used to estimate the fuel or charging cost of each leg. Saved only in this browser.</p>
+    <div class="seg" id="vdType" role="group" aria-label="Vehicle type"><button type="button" data-vt="gas" aria-pressed="true">Gas</button><button type="button" data-vt="ev" aria-pressed="false">Electric</button></div>
+    <div id="vdGas"><div class="pr" style="margin-top:12px"><div class="pf"><label for="vdMpg">Fuel economy <small class="vuMpg">mpg</small></label><input type="number" id="vdMpg" min="1" max="200" step="0.5" placeholder="25" inputmode="decimal"></div><div class="pf"><label for="vdFuel">Fuel</label><select id="vdFuel"><option value="regular">Regular</option><option value="midgrade">Midgrade</option><option value="premium">Premium</option><option value="diesel">Diesel</option></select></div></div>
+      <div class="pf"><label for="vdGasP">Your fuel price <small class="vuGasP">$ per gallon, optional</small></label><input type="number" id="vdGasP" min="0" max="20" step="0.01" placeholder="Use regional averages" inputmode="decimal"></div></div>
+    <div id="vdEv" hidden><div class="pr" style="margin-top:12px"><div class="pf"><label for="vdRange">Range <small class="vuRange">miles</small></label><input type="number" id="vdRange" min="50" max="700" step="10" placeholder="250" inputmode="numeric"></div><div class="pf"><label for="vdEff">Efficiency <small class="vuEff">mi/kWh</small></label><input type="number" id="vdEff" min="1" max="10" step="0.1" placeholder="3.5" inputmode="decimal"></div></div>
+      <div class="pf"><label for="vdKwhP">Your charging price <small>$ per kWh, optional</small></label><input type="number" id="vdKwhP" min="0" max="3" step="0.01" placeholder="Typical fast charging" inputmode="decimal"></div></div>
+    <p class="mute" id="vdSrc" style="font-size:13px"></p>
+    <div class="links" style="justify-content:flex-end"><button class="btn" value="cancel">Cancel</button><button class="btn pri" value="save">Save</button></div>
   </form>
 </dialog>
 <dialog id="keyDlg">
@@ -1235,7 +1258,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   else if(r.gap!=null)h+=`<p class="mute">Time at ${esc(short(a.name))} before this leg: ${dur(r.gap/1000)}.</p>`;
   h+=`<div class="facts"><div><span>Depart</span><b title="${esc(fDT(r.start,tzA))}">${fT(r.start,tzA)}</b><span>${fD(r.start,tzA)}</span></div>
    <div><span>Drive time</span><b>${dur(r.dur)}</b><span>without stops</span></div><div><span>Distance</span><b>${U.dist(r.dist)}</b><span>by road</span></div>
-   <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div><!--ADV-->`;
+   <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div>${costHTML(r)}<!--ADV-->`;
   h+='<h3>Weather along the way</h3><div class="wx">'+r.samples.map((p,k)=>{const w=p.w,nm=spotName(p);const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
     const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
     if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.nous?'No NWS forecast here (US only)':p.miss?'Forecast didn’t load':'<span class="spin" aria-hidden="true"></span>Loading…'}</div></div>`;
@@ -1300,9 +1323,64 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
     ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}">${legLoading(r)&&ad.cls==='na'?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
   h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
   el.innerHTML=h}
+/* ---------- trip cost: fuel or charging, by the states each leg drives through ----------
+   Fuel: EIA weekly average pump prices (the state where EIA reports one, otherwise its region), from prices.json, which a
+   GitHub workflow refreshes every week (tools/build_prices.py). Charging: a typical fast-charging rate, and for comparison the
+   state's average home electricity price (EIA). The vehicle is a saved setting; the route planner and "Change vehicle" set it. */
+const MI=1.609344,GAL=3.78541,MPG_TYP=25,EFF_TYP=3.5;   // km per mile, litres per gallon, typical car mpg, typical EV miles per kWh
+let VEH={type:'gas',mpg:null,fuel:'regular',range:null,eff:null,gasPrice:null,kwhPrice:null,...store.get('rt.veh',{})};
+const saveVeh=()=>store.set('rt.veh',VEH);
+let PRICES=null,PRICESP=null,costWanted=false;
+function loadPrices(){if(PRICES)return Promise.resolve(PRICES);return PRICESP||(PRICESP=getJSON('prices.json',{},20000).then(j=>PRICES=j,e=>{PRICESP=null;throw e}))}
+// what the cost needs (prices, and county shapes to tell which state each stretch is in) loads once, then the legs redraw
+function costData(){if(PRICES&&CNTY)return true;if(!costWanted){costWanted=true;Promise.all([loadPrices(),getCounties()]).then(()=>{R.forEach((r,i)=>r&&renderLeg(i));renderTrip()},()=>{costWanted='failed';R.forEach((r,i)=>r&&renderLeg(i))})}return false}
+const PADD={P1A:'CT ME MA NH RI VT',P1B:'DE DC MD NJ NY PA',P1C:'FL GA NC SC VA WV',P2:'IL IN IA KS KY MI MN MO NE ND SD OH OK TN WI',P3:'AL AR LA MS NM TX',P4:'CO ID MT UT WY',P5:'AK AZ CA HI NV OR WA'};
+const AREA_NM={P1A:'New England',P1B:'Central Atlantic',P1C:'Lower Atlantic',P1:'East Coast',P2:'Midwest',P3:'Gulf Coast',P4:'Rocky Mountain',P5X:'West Coast',P5:'West Coast',US:'U.S. average'};
+function fuelPrice(st,fuel){const g=PRICES.gas[fuel]||PRICES.gas.regular;if(g[st])return[g[st],US_ST[st]||st];
+  const pd=Object.keys(PADD).find(k=>PADD[k].split(' ').includes(st)),cands=pd==='P5'?['P5X','P5']:pd?[pd,pd.slice(0,2)]:[];cands.push('US');
+  for(const k of cands)if(g[k])return[g[k],AREA_NM[k]];return[PRICES.gas.regular.US,AREA_NM.US]}
+// km driven in each state along a route, from points about every 8 km
+function routeStates(rt){if(rt._st)return rt._st;if(!CNTY||!rt.coords)return null;const c=rt.coords,{cd}=cumOf(rt),out={};let last=0,lastSt='US',next=0;
+  for(let k=0;k<c.length;k++){if(cd[k]<next&&k<c.length-1)continue;const id=countyAt(c[k][0],c[k][1]),st=id?ST_FIPS[String(id).padStart(5,'0').slice(0,2)]:null;
+    const s2=st||lastSt;out[s2]=(out[s2]||0)+cd[k]-cd[last];last=k;lastSt=s2;next=cd[k]+8}
+  return rt._st=out}
+function costOf(rt,veh){if(!rt||!PRICES||!CNTY)return null;const st=routeStates(rt);if(!st)return null;const parts=Object.entries(st).filter(e=>e[1]>0);
+  if(veh.type==='ev'){const kmKwh=(veh.eff||EFF_TYP)*MI;let kwh=0,home=0;parts.forEach(([s,km])=>{const k=km/kmKwh;kwh+=k;home+=k*(PRICES.elec[s]??PRICES.elecUS)/100});
+    const rate=veh.kwhPrice||PRICES.fast.rate;return{kind:'ev',kwh,cost:kwh*rate,rate,home,own:!!veh.kwhPrice,km:parts.reduce((a,e)=>a+e[1],0)}}
+  const kmGal=(veh.mpg||MPG_TYP)*MI,used={};let gal=0,cost=0;
+  parts.forEach(([s,km])=>{const g=km/kmGal,[pr,nm]=veh.gasPrice?[veh.gasPrice,'your price']:fuelPrice(s,veh.fuel||'regular');gal+=g;cost+=g*pr;(used[nm]=used[nm]||{km:0,p:pr}).km+=km});
+  return{kind:'gas',gal,cost,ppg:gal?cost/gal:0,areas:Object.entries(used).sort((a,b)=>b[1].km-a[1].km).map(([n,u])=>({n,p:u.p})),own:!!veh.gasPrice}}
+const money=x=>x<1?'under $1':'$'+Math.round(x).toLocaleString();
+const volTxt=g=>units==='imperial'?`${g<10?g.toFixed(1):Math.round(g)} gal`:`${Math.round(g*GAL)} L`;
+const ppuTxt=p=>units==='imperial'?`$${p.toFixed(2)}/gal`:`$${(p/GAL).toFixed(2)}/L`;
+const econTxt=v=>v.type==='ev'?`${units==='imperial'?(v.eff||EFF_TYP).toFixed(1)+' mi/kWh':((v.eff||EFF_TYP)*MI).toFixed(1)+' km/kWh'}${v.eff?'':', typical EV'}`
+  :`${units==='imperial'?(v.mpg||MPG_TYP)+' mpg':(235.215/(v.mpg||MPG_TYP)).toFixed(1)+' L/100 km'}${v.mpg?'':', typical car'}`;
+const vehTxt=v=>v.type==='ev'?`Electric · ${econTxt(v)}`:v.fuel==='diesel'?`Diesel · ${econTxt(v)}`:`Gas · ${econTxt(v)} · ${v.fuel||'regular'}`;
+const weekTxt=()=>PRICES?.week?fmt(Date.parse(PRICES.week+'T12:00:00Z'),'UTC',{month:'short',day:'numeric'}):'';
+function costHTML(r){const rt=C.route[r.rk];if(!rt)return'';const ok=costData(),c=ok&&costOf(rt,VEH),ch=' <button type="button" class="lnk" data-veh="1">Change vehicle</button>';
+  if(!c)return costWanted==='failed'?`<p class="cost mute">Fuel prices couldn’t be loaded, so there’s no cost estimate.${ch}</p>`:`<p class="cost mute"><span class="spin" aria-hidden="true"></span>Estimating ${VEH.type==='ev'?'charging':'fuel'} cost…</p>`;
+  if(c.kind==='ev')return`<p class="cost"><b>≈ ${money(c.cost)}</b> to charge · ${Math.round(c.kwh)} kWh at ${c.own?'your':'about'} $${c.rate.toFixed(2)}/kWh${c.own?'':' fast charging'} <span class="mute">(about ${money(c.home)} at average home or hotel electricity prices · ${esc(econTxt(VEH))})</span>${ch}</p>`;
+  const lo=Math.min(...c.areas.map(a=>a.p)),hi=Math.max(...c.areas.map(a=>a.p)),rng=c.areas.length>1&&hi-lo>=.005?ppuTxt(lo).replace(/\/.*$/,'')+'–'+ppuTxt(hi):ppuTxt(c.ppg);
+  return`<p class="cost"><b>≈ ${money(c.cost)}</b> for ${esc(VEH.fuel||'regular')} · ${volTxt(c.gal)} at ${c.own?'your':'about'} ${rng} <span class="mute">(${c.own?'':esc(c.areas.map(a=>a.n).join(', '))+(c.areas.length>1?' averages':' average')+', week of '+weekTxt()+' · '}${esc(econTxt(VEH))})</span>${ch}</p>`}
+function tripCostHTML(ok){if(!costData())return'';const cs=ok.map(r=>costOf(C.route[r.rk],VEH));if(cs.some(c=>!c))return'';const tot=cs.reduce((a,c)=>a+c.cost,0);
+  return`<div><span>${VEH.type==='ev'?'Charging':'Fuel'} (estimate)</span><b>${money(tot)}</b><span>${esc(vehTxt(VEH))} · <button type="button" class="lnk" data-veh="1">change</button></span></div>`}
+/* the vehicle dialog */
+function vehForm(p,v){const seg=$('#'+p+'Veh')||$('#vdType');seg.querySelectorAll('[data-vt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vt===v.type));
+  const im=units==='imperial';document.querySelectorAll('.vuMpg').forEach(e=>e.textContent=im?'mpg':'L/100 km');document.querySelectorAll('.vuRange').forEach(e=>e.textContent=im?'miles':'km');
+  document.querySelectorAll('.vuEff').forEach(e=>e.textContent=im?'mi/kWh':'km/kWh');document.querySelectorAll('.vuGasP').forEach(e=>e.textContent=im?'$ per gallon, optional':'$ per litre, optional')}
+function openVeh(){const v=VEH,im=units==='imperial';vehForm('vd',v);$('#vdGas').hidden=v.type==='ev';$('#vdEv').hidden=v.type!=='ev';
+  $('#vdMpg').value=v.mpg?(im?v.mpg:+(235.215/v.mpg).toFixed(1)):'';$('#vdMpg').placeholder=im?'25':'9.4';$('#vdFuel').value=v.fuel||'regular';
+  $('#vdGasP').value=v.gasPrice?(im?v.gasPrice:+(v.gasPrice/GAL).toFixed(2)):'';$('#vdRange').value=v.range?Math.round(im?v.range/MI:v.range):'';$('#vdRange').placeholder=im?'250':'400';
+  $('#vdEff').value=v.eff?(im?v.eff:+(v.eff*MI).toFixed(1)):'';$('#vdEff').placeholder=im?'3.5':'5.6';$('#vdKwhP').value=v.kwhPrice||'';
+  $('#vdKwhP').placeholder=PRICES?`Typical fast charging: $${PRICES.fast.rate.toFixed(2)}`:'Typical fast charging';
+  $('#vdSrc').textContent=PRICES?`Averages: fuel from the U.S. Energy Information Administration, week of ${weekTxt()}; electricity by state, ${PRICES.elecMonth}; fast charging about $${PRICES.fast.rate.toFixed(2)}/kWh (${PRICES.fast.source}).`:'';
+  $('#vehDlg').showModal()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-veh]');if(b){e.preventDefault();openVeh();return}
+  const t=e.target.closest('#vdType [data-vt]');if(t){$('#vdType').querySelectorAll('[data-vt]').forEach(x=>x.setAttribute('aria-pressed',x===t));$('#vdGas').hidden=t.dataset.vt==='ev';$('#vdEv').hidden=t.dataset.vt!=='ev'}});
+function vehNum(id){const v=$('#'+id).value.trim();return v===''||!isFinite(+v)||+v<=0?null:+v}
 function renderTrip(){renderPlanSum();const ok=R.filter(r=>r&&!r.err&&isFinite(r.start));if(ok.length<1||ok.length!==S.legs.length){$('#tripsum').innerHTML='';return}
   const d=ok.reduce((s,r)=>s+r.dist,0),t=ok.reduce((s,r)=>s+r.dur,0),last=ok[ok.length-1],tzB=S.stops.at(-1).tz;
-  $('#tripsum').innerHTML=`<div class="trip"><div><span>Whole trip</span><b>${U.dist(d)}</b></div><div><span>Time driving</span><b>${dur(t)}</b></div><div><span>Arrive at ${esc(short(S.stops.at(-1).name))}</span><b>${fT(last.arr,tzB)}</b><span>${fD(last.arr,tzB)}</span></div></div>`}
+  $('#tripsum').innerHTML=`<div class="trip"><div><span>Whole trip</span><b>${U.dist(d)}</b></div><div><span>Time driving</span><b>${dur(t)}</b></div><div><span>Arrive at ${esc(short(S.stops.at(-1).name))}</span><b>${fT(last.arr,tzB)}</b><span>${fD(last.arr,tzB)}</span></div>${tripCostHTML(ok)}</div>`}
 
 /* ---------- map ---------- */
 let map,layer,tl,wzLayer;
@@ -1887,6 +1965,10 @@ $('#itin').addEventListener('click',e=>{if(e.target.dataset.key)openKey();const 
     map.fitBounds(o.coords.map(c=>[c[1],c[0]]).concat(R[i].coords.map(c=>[c[1],c[0]])),{padding:[40,40]});$('#mapwrap').scrollIntoView({behavior:'smooth',block:'nearest'})}
   if(d.usetime){const [i,hh]=d.usetime.split(':').map(Number),L0=S.legs[i],r=R[i];
     if(L0.mode==='depart')L0.dt=utcToInput(r.start+hh*3.6e6,S.stops[i].tz);else L0.buf=(+L0.buf||0)+hh*60;save();renderItin();changed()}});
+$('#vehDlg').addEventListener('close',()=>{if($('#vehDlg').returnValue!=='save')return;const im=units==='imperial';
+  const type=$('#vdType [aria-pressed=true]').dataset.vt,mpg=vehNum('vdMpg'),gp=vehNum('vdGasP'),rg=vehNum('vdRange'),ef=vehNum('vdEff');
+  VEH={...VEH,type,fuel:$('#vdFuel').value,mpg:mpg?(im?mpg:235.215/mpg):null,gasPrice:gp?(im?gp:gp*GAL):null,range:rg?(im?rg*MI:rg):VEH.range,eff:ef?(im?ef:ef/MI):null,kwhPrice:vehNum('vdKwhP')};
+  saveVeh();R.forEach((r,i)=>r&&renderLeg(i));renderTrip()});
 $('#keyDlg').addEventListener('close',()=>{if($('#keyDlg').returnValue==='save'){tomKey=$('#keyIn').value.trim();store.set('rt.tomtom',tomKey);C.tt={};plan()}});
 
 /* ---------- route planner ----------
@@ -2108,6 +2190,8 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
   if(q.maxH>14)probs.push(`${q.maxH} hours of driving a day isn’t safe. Choose 14 hours or less.`);else if(q.maxH>11)notes.push(`${q.maxH} h of driving a day is a lot; commercial drivers are limited to 11.`);
   if(q.arrive&&q.leave&&q.arrive<q.leave)probs.push('Your arrive-by date is before your leave date.');
   if(q.ev&&!q.range){q.range=units==='imperial'?250*1.609:400;filled.push(`Electric vehicle range of ${U.dist(q.range*1000)}`)}
+  if(!q.ev&&!q.mpg)filled.push(units==='imperial'?`Fuel economy of ${VEH.mpg?VEH.mpg+' mpg (your saved vehicle)':MPG_TYP+' mpg, a typical car'}`:`Fuel economy of ${(235.215/(VEH.mpg||MPG_TYP)).toFixed(1)} L/100 km${VEH.mpg?' (your saved vehicle)':', a typical car'}`);
+  if(!q.ev&&!q.mpg&&VEH.mpg)q.mpg=VEH.mpg;
   if(q.stops==null)filled.push('Stops: overnight and charging stops as needed, plus a break about every 3 hours of driving');
   if(probs.length)return{probs,filled};
   say('Finding routes…');
@@ -2120,6 +2204,7 @@ async function runPlanner(q,say){const probs=[],filled=[],notes=[];
     for(let j=1;j<40;j++){const c=rt.coords[Math.round(j*(rt.coords.length-1)/40)];let d=1e9;for(let k=0;k<b.length;k+=st)d=Math.min(d,Math.abs(b[k][1]-c[1])+Math.abs(b[k][0]-c[0]));if(d>fd){fd=d;far=c}}
     const town=far?await placeName(far[1],far[0]):'';rt.label=town?`${rt.label} through ${short(town).split(',')[0]}`:`${rt.label} (another way)`});
   say('Checking time zones and daylight…');await tzAlong(rts);
+  try{await Promise.all([loadPrices(),getCounties()])}catch{}
   say('Finding places to stop along the way…');if(!await townsAlong(rts)){if(!q.ev){try{await loadSC();notes.push('Stop data could not be loaded, so breaks and overnight stops use Supercharger sites, which usually have food and restrooms nearby.')}catch{notes.push('Stop data could not be loaded, so some stops may not be at an exit with services. Check each stop before you go.')}}else notes.push('Stop data could not be loaded, so breaks and overnight stops use Supercharger sites.')}
   if(q.ev){say('Loading Supercharger locations…');try{await loadSC()}catch{return{probs:['Supercharger locations could not be loaded, so charging stops can’t be planned. Try again later.'],filled}}}
   say('Loading county crime data…');try{await getCounties()}catch{notes.push('County crime data could not be loaded, so crime was not considered.')}
@@ -2195,17 +2280,20 @@ function openPlanner(){const f=$('#planForm'),last=S.plan?.q,a=S.stops[0],b=S.st
   const setP=(id,p)=>{pqPlace[id]=p&&p.lat!=null?{name:p.name,lat:p.lat,lon:p.lon,cc:p.cc||'',tz:p.tz||null}:null;$('#'+id).value=pqPlace[id]?.name||''};
   setP('pqO',a?.lat!=null?a:last?.o);setP('pqD',b?.lat!=null&&S.stops.length>1?b:last?.d);
   $('#pqL').value=last&&!last.leaveAuto&&last.leaveSet&&last.leave>=todayStr()?last.leave:'';$('#pqL').min=todayStr();$('#pqA').value=last?.arrive&&last.arrive>=todayStr()?last.arrive:'';$('#pqA').min=todayStr();
-  if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqEV').checked=!!last.ev;$('#pqPets').checked=!!last.pets;
+  if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqPets').checked=!!last.pets;
     $('#pqWx').checked=!!last.avoidWx;$('#pqDark').checked=!!last.avoidDark;$('#pqCrime').checked=!!last.avoidCrime}
   $('#pqMid').checked=!!last?.mid;$('#pqStopsW').hidden=!$('#pqMid').checked;
-  $('#pqRangeU').textContent=units==='imperial'?'miles':'km';$('#pqRange').placeholder=units==='imperial'?'250':'400';$('#pqRangeW').hidden=!$('#pqEV').checked;
+  $('#pqRangeU').textContent=units==='imperial'?'miles':'km';$('#pqRange').placeholder=units==='imperial'?'250':'400';pqVehSet(VEH.type);$('#pqMpg').value=VEH.mpg?(units==='imperial'?VEH.mpg:+(235.215/VEH.mpg).toFixed(1)):'';$('#pqFuel').value=VEH.fuel||'regular';
+  if(VEH.range&&!$('#pqRange').value)$('#pqRange').value=Math.round(units==='imperial'?VEH.range/MI:VEH.range);
+  $('#pqMpgU').textContent=units==='imperial'?'mpg':'L/100 km';$('#pqMpg').placeholder=units==='imperial'?'25':'9.4';
   $('#pqErr').textContent='';f.hidden=false;$('#pqOut').hidden=true;pqClr();$('#planDlg').showModal()}
 function readQ(){const num=id=>{const v=$('#'+id).value.trim();return v===''?null:+v};const errs=[];
   const o=pqPlace.pqO,d=pqPlace.pqD;if(!o)errs.push($('#pqO').value.trim()?'Pick your origin from the suggestions.':'Enter an origin.');if(!d)errs.push($('#pqD').value.trim()?'Pick your destination from the suggestions.':'Enter a destination.');
-  ['pqMin','pqMax','pqStops','pqRange'].forEach(id=>{const v=num(id);if(v!=null&&(!isFinite(v)||v<0))errs.push('Numbers can’t be negative.')});
+  ['pqMin','pqMax','pqStops','pqRange','pqMpg'].forEach(id=>{const v=num(id);if(v!=null&&(!isFinite(v)||v<0))errs.push('Numbers can’t be negative.')});
   const rng=num('pqRange');
   return{errs:[...new Set(errs)],q:{o,d,leave:$('#pqL').value||null,leaveSet:!!$('#pqL').value,arrive:$('#pqA').value||null,minH:num('pqMin'),maxH:num('pqMax'),mid:$('#pqMid').checked,stops:$('#pqMid').checked&&num('pqStops')!=null?Math.round(num('pqStops')):null,
-    ev:$('#pqEV').checked,range:$('#pqEV').checked&&rng?rng*(units==='imperial'?1.609:1):null,
+    ev:pqVehType()==='ev',range:pqVehType()==='ev'&&rng?rng*(units==='imperial'?1.609:1):null,
+    mpg:pqVehType()==='gas'&&num('pqMpg')>0?(units==='imperial'?num('pqMpg'):235.215/num('pqMpg')):null,fuel:$('#pqFuel').value,
     avoidWx:$('#pqWx').checked,avoidDark:$('#pqDark').checked,avoidCrime:$('#pqCrime').checked,pets:$('#pqPets').checked}}}
 let planSeq2=0;
 async function goPlanner(){const {errs,q}=readQ();if(errs.length){$('#pqErr').textContent=errs.join(' ');return}
@@ -2222,6 +2310,7 @@ function planResultHTML(res){const back='<button class="btn" type="button" data-
     ${res.filled?.length?`<p class="mute">Filled in for you: ${esc(res.filled.join('; '))}.</p>`:''}<div class="links" style="justify-content:flex-end">${back}</div>`;
   const {q,sc}=res,tz=q.o.tz,ev=sc.ev,nm=s=>esc(short(s));let h=`<h2 tabindex="-1" style="margin-top:0">${nm(q.o.name)} → ${nm(q.d.name)}</h2>
    ${routeTable(res)}<h3 class="pqh">Plan for this route</h3><div class="pqsum"><div><span>Route</span><b>${esc(sc.rt.label)}</b></div><div><span>Distance</span><b>${U.dist(sc.rt.dist)}</b></div><div><span>Driving</span><b>${dur(sc.T)}</b></div><div><span>Days</span><b>${sc.N}</b></div>
+   ${(()=>{const v={...VEH,type:q.ev?'ev':'gas',fuel:q.fuel||VEH.fuel,mpg:q.mpg||(q.ev?VEH.mpg:null),eff:VEH.eff},c=costOf(sc.rt,v);return c?`<div><span>${q.ev?'Charging':'Fuel'} (estimate)</span><b>${money(c.cost)}</b></div>`:''})()}
    <div><span>Leave</span><b>${fD(sc.days[0].start,sc.days[0].tz)}, ${fT(sc.days[0].start,sc.days[0].tz)}</b></div><div><span>Arrive${q.arrive?` (by ${fD(zonedToUtc(q.arrive+'T12:00',sc.tzD),sc.tzD)})`:''}</span><b>${fD(sc.arrive,sc.tzD)}, ${fT(sc.arrive,sc.tzD)}</b></div></div>`;
   if(res.filled.length)h+=`<p class="mute"><b>Filled in for you:</b> ${esc(res.filled.join('; '))}.</p>`;
   if(res.notes.length)h+=`<ul class="pqnotes">${res.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`;
@@ -2254,7 +2343,7 @@ async function pickRoute(alt){const res=PL.res,base=res?.base;if(!base||res.sc.r
     try{r=await finishPlan(base,sc,t=>{st.lastChild.textContent=t})}catch(e){r=null;st.textContent='Couldn’t update the plan: '+e.message}finally{PL.busy=false}
     if(!r||seq!==planSeq2)return}
   PL.res=r;const y=out.closest('dialog')?.scrollTop;out.innerHTML=planResultHTML(r);const d=out.closest('dialog');if(d&&y!=null)d.scrollTop=y;out.querySelector('tr.on input')?.focus({preventScroll:true})}
-function usePlan(){const res=PL.res;if(!res?.sc)return;if(res.q.pets){svcCats.pets=1;svcCats.lodging=1;store.set('rt.svcc',svcCats)}store.set('rt.prev',S);const t=planToTrip(res);S={stops:t.stops,legs:t.legs,plan:t.plan};R=[];fitSig='';save();$('#planDlg').close();renderItin();plan();
+function usePlan(){const res=PL.res;if(!res?.sc)return;{const q=res.q;VEH={...VEH,type:q.ev?'ev':'gas',fuel:q.fuel||VEH.fuel,...(q.mpg?{mpg:q.mpg}:{}),...(q.range?{range:q.range}:{})};saveVeh()}if(res.q.pets){svcCats.pets=1;svcCats.lodging=1;store.set('rt.svcc',svcCats)}store.set('rt.prev',S);const t=planToTrip(res);S={stops:t.stops,legs:t.legs,plan:t.plan};R=[];fitSig='';save();$('#planDlg').close();renderItin();plan();
   $('#sharedBar').innerHTML='<span>Your planned trip is loaded. Your previous trip was saved.</span><button class="btn" id="restorePrev">Restore previous trip</button>';$('#sharedBar').hidden=false}
 /* plan summary above the itinerary: what was planned and which legs need attention */
 function renderPlanSum(){const el=$('#planSum');if(!el)return;const p=S.plan;if(!p){el.innerHTML='';return}
@@ -2267,7 +2356,9 @@ function renderPlanSum(){const el=$('#planSum');if(!el)return;const p=S.plan;if(
 pqAuto('pqO');pqAuto('pqD');
 $('#planBtn').addEventListener('click',openPlanner);
 $('#pqGo').addEventListener('click',goPlanner);
-$('#pqEV').addEventListener('change',()=>{$('#pqRangeW').hidden=!$('#pqEV').checked});
+const pqVehType=()=>$('#pqVeh [aria-pressed=true]')?.dataset.vt||'gas';
+function pqVehSet(t){$('#pqVeh').querySelectorAll('[data-vt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vt===t));$('#pqRangeW').hidden=t!=='ev';$('#pqGasW').hidden=t==='ev'}
+$('#pqVeh').addEventListener('click',e=>{const b=e.target.closest('[data-vt]');if(b)pqVehSet(b.dataset.vt)});
 $('#pqMid').addEventListener('change',()=>{$('#pqStopsW').hidden=!$('#pqMid').checked});
 /* Clear buttons for the planner's dates (many phones' date pickers can't be emptied) */
 const pqClr=()=>document.querySelectorAll('#planForm [data-clear]').forEach(b=>b.hidden=!$('#'+b.dataset.clear).value);
