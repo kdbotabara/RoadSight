@@ -187,7 +187,7 @@ dialog::backdrop{background:#0008}
 #planDlg{max-width:640px;max-height:calc(100vh - 32px);overflow:auto;overflow-x:hidden}
 #planDlg .pf{margin:0 0 12px;position:relative}#planDlg label{display:block;font-weight:600;margin-bottom:4px}#planDlg label small,#planDlg .pf>small{font-weight:400;color:var(--mute)}
 #planDlg .datef{display:flex;gap:6px;align-items:center}#planDlg .datef input{flex:1;min-width:0}#planDlg .clr{flex:none;border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:6px 10px;min-height:40px;font-size:14px;cursor:pointer}#planDlg .clr:hover{border-color:var(--ink)}
-#planDlg .pr{display:grid;grid-template-columns:1fr 1fr;gap:12px}#planDlg fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:8px 12px 10px}#planDlg legend{font-weight:700;padding:0 4px}
+#planDlg .pr{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pr[hidden],#planDlg .pr[hidden]{display:none}#planDlg fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:8px 12px 10px}#planDlg legend{font-weight:700;padding:0 4px}
 #planDlg .ck{display:flex;gap:10px;align-items:center;font-weight:500;min-height:40px;margin:0}#planDlg .ck input{width:20px;height:20px;min-height:0}
 #planDlg .ac ul{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--paper);border:1px solid var(--line);border-radius:8px;margin:2px 0 0;padding:4px 0;list-style:none;box-shadow:0 6px 18px #0003;max-height:260px;overflow:auto}
 #planDlg .ac li{padding:8px 12px;cursor:pointer}#planDlg .ac li:hover{background:var(--chip)}#planDlg .ac li small{color:var(--mute)}
@@ -299,9 +299,9 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <div class="pf" id="pqStopsW" hidden><label for="pqStops">Number of stops <small>overnight, charging and breaks</small></label><input type="number" id="pqStops" min="0" max="40" step="1" placeholder="Choose for me" inputmode="numeric"></div>
     <fieldset class="pveh"><legend>Vehicle</legend>
       <div class="seg" id="pqVeh" role="group" aria-label="Vehicle type"><button type="button" data-vt="gas" aria-pressed="true">Gas</button><button type="button" data-vt="ev" aria-pressed="false">Electric</button></div>
-      <div class="pf" id="pqRangeW" hidden style="margin-top:12px"><label for="pqRange">Range on a full charge <small id="pqRangeU">miles</small></label><input type="number" id="pqRange" min="50" max="700" step="10" inputmode="numeric"><small class="mute">Uses Tesla Superchargers; many are open to other EVs. Without stops between overnights, overnight stops are chosen near one.</small></div>
+      <div class="pf" id="pqRangeW" hidden style="margin-top:12px"><label for="pqRange">Range on a full charge <small id="pqRangeU">miles</small></label><input type="number" id="pqRange" min="50" max="700" step="10" inputmode="numeric"><small class="mute">Uses Tesla Superchargers; many are open to other EVs. Without stops between overnights, overnight stops are chosen near one. Left blank, a typical range is used.</small></div>
       <div class="pr" id="pqGasW" style="margin-top:12px"><div class="pf"><label for="pqMpg">Fuel economy <small id="pqMpgU">mpg</small></label><input type="number" id="pqMpg" min="1" max="200" step="0.5" placeholder="25" inputmode="decimal"></div><div class="pf"><label for="pqFuel">Fuel</label><select id="pqFuel"><option value="regular">Regular</option><option value="midgrade">Midgrade</option><option value="premium">Premium</option><option value="diesel">Diesel</option></select></div></div>
-      <p class="mute" style="margin:0;font-size:13px">Used to estimate fuel or charging cost. Leave fuel economy blank for a typical car (25 mpg).</p>
+      <p class="mute" id="pqVehNote" style="margin:0;font-size:13px">Used to estimate fuel cost. Leave fuel economy blank for a typical car (25 mpg).</p>
     </fieldset>
     <label class="ck"><input type="checkbox" id="pqPets"> I’m traveling with pets <small class="mute">(overnight stops near pet-friendly hotels)</small></label>
 
@@ -2362,7 +2362,8 @@ pqAuto('pqO');pqAuto('pqD');
 $('#planBtn').addEventListener('click',openPlanner);
 $('#pqGo').addEventListener('click',goPlanner);
 const pqVehType=()=>$('#pqVeh [aria-pressed=true]')?.dataset.vt||'gas';
-function pqVehSet(t){$('#pqVeh').querySelectorAll('[data-vt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vt===t));$('#pqRangeW').hidden=t!=='ev';$('#pqGasW').hidden=t==='ev'}
+function pqVehSet(t){$('#pqVeh').querySelectorAll('[data-vt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vt===t));$('#pqRangeW').hidden=t!=='ev';$('#pqGasW').hidden=t==='ev';
+  $('#pqVehNote').hidden=t==='ev'}   // the range field has its own note
 $('#pqVeh').addEventListener('click',e=>{const b=e.target.closest('[data-vt]');if(b)pqVehSet(b.dataset.vt)});
 $('#pqMid').addEventListener('change',()=>{$('#pqStopsW').hidden=!$('#pqMid').checked});
 /* Clear buttons for the planner's dates (many phones' date pickers can't be emptied) */
