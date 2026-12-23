@@ -11,14 +11,15 @@ Downloads, from the U.S. Energy Information Administration (public, no key neede
     https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_6_a
 
 With EIA_API_KEY set (a free key from https://www.eia.gov/opendata/register.php), the same figures come from
-EIA's API instead. The GitHub workflow needs that: EIA refuses the file downloads from GitHub's servers.
+EIA's API instead.
 
 The typical public fast-charging rate is not published by EIA; FAST below is a planning figure from Paren's
 Q3 2026 report on Tesla Supercharger prices (non-member average; members paid about $0.40/kWh). Update it
 when a newer report is out.
 
-The GitHub workflow .github/workflows/prices.yml runs this every Wednesday and commits prices.json when
-prices changed. If a download fails or a price looks wrong, it stops and the old file stays.
+Run it and commit prices.json to refresh the estimates. The GitHub workflow .github/workflows/prices.yml can do
+that too, but EIA refuses connections from GitHub's servers, so it isn't scheduled. If a download fails or a price
+looks wrong, the script stops and the old file stays.
 
     python3 tools/build_prices.py --same prices.json     (exit 0 if only the build date differs from the last commit)
 """

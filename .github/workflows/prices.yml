@@ -1,10 +1,9 @@
-# Refresh prices.json (fuel and electricity prices for the trip cost estimates) once a week.
-# EIA posts fuel prices on Monday afternoons, or Tuesday in holiday weeks, so this runs on Wednesday.
-# It can also be started by hand: Actions tab > Refresh fuel prices > Run workflow.
+# Refresh prices.json (fuel and electricity prices for the trip cost estimates).
+# NOT scheduled: EIA refuses connections from GitHub's servers, for its files and its API alike, key or not
+# (checked December 23, 2026). To see if that has changed: Actions tab > Refresh fuel prices > Run workflow.
+# If it works, add under "on:"  schedule: [{cron: '23 12 * * 3'}]
 name: Refresh fuel prices
 on:
-  schedule:
-    - cron: '23 12 * * 3'
   workflow_dispatch:
 permissions:
   contents: write   # save prices.json
