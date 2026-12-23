@@ -1314,7 +1314,10 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
       :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'<span class="spin" aria-hidden="true"></span>Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
   const legStates=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
   h+=workHTML(r,legStates,tzA)+fireHTML(r,tzA)+agencyHTML(r,legStates,i);
-  const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travel_mode=driving`;
+  // Google Maps picks its own route between the ends of a leg. On a detour, safer route or planned route, also give it one point
+  // on the chosen road (from the route line, so it's on the right side of a divided highway). Its links can only add that as a stop.
+  const gv=legVia(i),gp=gv?r.coords.reduce((m,c)=>{const d=hav(gv.lat,gv.lon,c[1],c[0]);return d<m.d?{d,c}:m},{d:1e9,c:null}).c:null;
+  const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}${gp?`&waypoints=${gp[1].toFixed(5)}%2C${gp[0].toFixed(5)}`:''}&travel_mode=driving`;
   const hzAll=grp(r.samples);h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:hzAll,rel,al,rush,hol,legStates,nm,wk})+detourHTML(i,r));
   // collapsed view: only what matters at a glance
   const temps=r.samples.map(p=>p.w&&!p.w.out?p.w.temp:null).filter(t=>t!=null),chips=[];
@@ -1328,7 +1331,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   const ad=r.adv||{cls:'ok',head:'Good to go'};
   mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
     ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}">${legLoading(r)&&ad.cls==='na'?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
-  h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">Live traffic in Google Maps</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
+  h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">${gp?(gv.detour?'Open this detour in Google Maps':'Open this route in Google Maps'):'Open in Google Maps'}</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>${gp?`<p class="mute">Google Maps shows one extra stop, which steers you onto ${gv.detour?'the detour':'this route'}. Don’t remove it; when you get there, just carry on.${gv.detour?' Before you set off, check that its route stays clear of the closure.':''}</p>`:''}`;
   el.innerHTML=h}
 /* the vehicle the planner was last used with (saved in this browser): gas or electric, and an EV's range in km */
 const MI=1.609344;let VEH=(v=>({type:v.type==='ev'?'ev':'gas',range:v.range||null}))(store.get('rt.veh',{}));
