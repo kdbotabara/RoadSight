@@ -83,6 +83,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .pin{width:40px;height:40px;border-radius:50%;background:var(--road);color:#fff;display:grid;place-items:center;font-weight:800;border:3px solid var(--sign)}
 .stop .lbl{font-size:13px;color:var(--mute)}
 .ac{position:relative}
+.apx{grid-column:2/-1;margin-top:-4px;font-size:13px;color:var(--mute)}.apx summary{cursor:pointer;color:var(--warn);padding:4px 0}
 .ac input{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
 .ac ul{position:absolute;z-index:1000;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003}
 .ac li{padding:9px 10px;border-radius:6px;cursor:pointer}.ac li small{color:var(--mute)}
@@ -392,9 +393,13 @@ const save=()=>store.set('rt.trip',S);
    2. Photon (OpenStreetMap data) for everything else: addresses, landmarks, parks, zip codes;
    3. the US Census geocoder for street addresses (a house number first): it knows nearly every US address range,
       including many house numbers OpenStreetMap lacks. It has no CORS, so it is read as JSONP;
-   4. Nominatim (OpenStreetMap, looser matching), once, after a pause in typing, when the others didn't find it or didn't answer.
+      But most of its points are estimates: it knows which numbers a block covers and guesses how far along the number is;
+   4. the National Address Database (US DOT), surveyed address points for most states: replaces a Census estimate with the
+      real point where it has one, and finds some addresses Census lacks;
+   5. Nominatim (OpenStreetMap, looser matching), once, after a pause in typing, when the others didn't find it or didn't answer.
    Time zones for picked places come from NWS when the trip is planned. */
-const GC={},CG={},NG={};   // online results by query: Photon, Census, Nominatim. A lookup that failed is not kept as "nothing found"
+const GC={},CG={},NG={},PG={};   // online results by query: Photon, Census, Nominatim. A lookup that failed is not kept as "nothing found".
+                          // PG = what one of the last two sources found while the other is still looking
 const GF={};              // "source:query" -> when it failed; asked again after 20 s
 let phOff=0,noNext=0;     // Photon is skipped for a while after it fails; Nominatim allows one request a second
 const fold=x=>(x||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[.'’]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
@@ -419,10 +424,10 @@ function localPlaces(q,max=5){if(!TWN||/^\s*\d/.test(q))return[];let t=fold(q),s
 const PH_SKIP=/^(path|track|footway|cycleway|bridleway|steps|service|platform|bus_stop|stop_position|pedestrian|corridor|elevator|entrance)$/;
 const sPh=async q=>{const j=await getJSON('https://photon.komoot.io/api/?limit=8&lang=en&bbox=-180,17,-64,72&q='+encodeURIComponent(q),{},4500);
   return j.features.filter(f=>(f.properties.countrycode||'').toUpperCase()==='US'&&!PH_SKIP.test(f.properties.osm_value||'')).map(f=>{const p=f.properties,st=[p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.name,p.city!==p.name?p.city:'',p.state,p.country].filter(Boolean);
-    return{name:[...new Set(st)].join(', '),type:p.osm_value||'',lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],cc:'US',house:p.street&&p.housenumber||'',road:p.osm_key==='highway'}})};
+    return{name:[...new Set(st)].join(', '),...(p.housenumber&&p.street?{addr:p.city&&p.state?`${p.housenumber} ${p.street}, ${p.city}, ${p.state}`:''}:{}),type:p.osm_value||'',lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],cc:'US',house:p.street&&p.housenumber||'',road:p.osm_key==='highway'}})};
 const sNo=async q=>{const j=await getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=us&q='+encodeURIComponent(q),{},9000);
   return j.map(r=>{const a=r.address||{},st=a.house_number&&a.road?a.house_number+' '+a.road:'',town=a.city||a.town||a.village||a.hamlet||a.municipality||a.county;
-    return{name:[...new Set([st||r.name||a.road,st&&r.name,town,a.state,'United States'].filter(Boolean))].join(', '),type:(r.type||'').replace(/_/g,' '),lat:+r.lat,lon:+r.lon,cc:(a.country_code||'').toUpperCase(),house:st?a.house_number:'',road:r.category==='highway'}})};
+    return{name:[...new Set([st||r.name||a.road,st&&r.name,town,a.state,'United States'].filter(Boolean))].join(', '),...(st?{addr:town&&a.state?`${st}, ${town}, ${a.state}`:''}:{}),type:(r.type||'').replace(/_/g,' '),lat:+r.lat,lon:+r.lon,cc:(a.country_code||'').toUpperCase(),house:st?a.house_number:'',road:r.category==='highway'}})};
 let jpN=0;
 function jsonp(url,ms){return new Promise((res,rej)=>{const cb='__rsjp'+(++jpN),sc=document.createElement('script');
   const end=()=>{clearTimeout(t);sc.remove();window[cb]=()=>{delete window[cb]}};   // a late reply after a timeout lands harmlessly
@@ -442,16 +447,43 @@ const sameAddr=(r,q)=>{if(!sameNo(r,houseNo(q)))return false;const w=fold(r.name
 /* "39.0997, -94.5786" (as copied from a map) is a place too */
 function latLon(q){const m=q.match(/^\s*(-?\d{1,2}\.\d+)°?\s*[, ]\s*(-?\d{1,3}\.\d+)°?\s*$/);if(!m)return null;const lat=+m[1],lon=+m[2];
   return lat>17&&lat<72&&lon>-180&&lon<-64?{name:`${lat.toFixed(5)}, ${lon.toFixed(5)}`,sub:'Exact point on the map',type:'point',lat,lon,cc:'US'}:null}
-const tcase=x=>x.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\b(Nw|Ne|Sw|Se|Us|Fm|Rr)\b/g,w=>w.toUpperCase()).replace(/(\d)(St|Nd|Rd|Th)\b/g,(m,d,s)=>d+s.toLowerCase());
+const tcase=x=>x.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\b(Nw|Ne|Sw|Se|Us|Fm|Rr|Mdl)\b/g,w=>w.toUpperCase()).replace(/(\d)(St|Nd|Rd|Th)\b/g,(m,d,s)=>d+s.toLowerCase());
 const sCensus=async q=>{const j=await jsonp('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=jsonp&address='+encodeURIComponent(q),7000);
   return(j?.result?.addressMatches||[]).slice(0,2).map(m=>{const a=m.addressComponents||{},street=m.matchedAddress.split(',')[0];
-    return{name:`${tcase(street)}, ${tcase(a.city||'')}, ${US_ST[a.state]||a.state||''}, United States`,sub:`${a.state||''} ${a.zip||''} · address on record (US Census)`,type:'address',lat:+(+m.coordinates.y).toFixed(6),lon:+(+m.coordinates.x).toFixed(6),cc:'US',src:'census',house:street.split(' ')[0]}})};
+    return{name:`${tcase(street)}, ${tcase(a.city||'')}, ${US_ST[a.state]||a.state||''}, United States`,sub:`${a.state||''} ${a.zip||''}`.trim(),addr:`${tcase(street)}, ${tcase(a.city||'')}, ${a.state||''} ${a.zip||''}`.trim(),approx:true,type:'address',lat:+(+m.coordinates.y).toFixed(6),lon:+(+m.coordinates.x).toFixed(6),cc:'US',src:'census',house:street.split(' ')[0]}})};
+/* a street name's own words, without direction and type, plus those two: "S Main Street" -> main / s / st */
+const ST_TYPE={st:'st',street:'st',ave:'ave',av:'ave',avenue:'ave',rd:'rd',road:'rd',dr:'dr',drive:'dr',ln:'ln',lane:'ln',blvd:'blvd',boulevard:'blvd',ct:'ct',court:'ct',pl:'pl',place:'pl',pkwy:'pkwy',parkway:'pkwy',hwy:'hwy',highway:'hwy',cir:'cir',circle:'cir',ter:'ter',terrace:'ter',way:'way',trl:'trl',trail:'trl',sq:'sq',square:'sq'};
+const ST_DIR={n:'n',north:'n',s:'s',south:'s',e:'e',east:'e',w:'w',west:'w',ne:'ne',northeast:'ne',nw:'nw',northwest:'nw',se:'se',southeast:'se',sw:'sw',southwest:'sw'},ORD='first second third fourth fifth sixth seventh eighth ninth tenth'.split(' '),ORDN='1st 2nd 3rd 4th 5th 6th 7th 8th 9th 10th'.split(' ');
+function streetOf(x){let w=fold(x).split(' ').filter(Boolean).map(t=>ORD.includes(t)?ORDN[ORD.indexOf(t)]:t),d='',t='';
+  if(w.length>1&&ST_DIR[w[0]])d=ST_DIR[w.shift()];if(w.length>1&&ST_DIR[w[w.length-1]])d=d||ST_DIR[w.pop()];if(w.length>1&&ST_TYPE[w[w.length-1]])t=ST_TYPE[w.pop()];return{k:w.join(' '),d,t}}
+const sameStreet=(a,b)=>!!a.k&&a.k===b.k&&(!a.d||!b.d||a.d===b.d)&&(!a.t||!b.t||a.t===b.t);
+const streetPart=r=>streetOf((r.name||'').split(',')[0].replace(/^\S+\s+/,''));
+/* National Address Database points with this house number in a box m meters around a spot (small boxes answer in about a second, big ones in 2 to 20) */
+async function nadNear(num,lat,lon,m,ms){const n=parseInt(num,10);if(!(n>0)||!/^\d+[a-z]?$/i.test(num))return[];
+  const dy=m/111e3,dx=dy/Math.cos(lat*Math.PI/180),j=await getJSON('https://services.arcgis.com/xOi1kZaI0eWDREZv/ArcGIS/rest/services/Address_Points_from_National_Address_Database_view/FeatureServer/0/query?'+new URLSearchParams({where:'Add_Number='+n,geometry:[lon-dx,lat-dy,lon+dx,lat+dy].map(x=>x.toFixed(5)).join(','),geometryType:'esriGeometryEnvelope',inSR:4326,outFields:'StNam_Full,Post_City,Inc_Muni,State,Zip_Code',returnGeometry:true,outSR:4326,resultRecordCount:200,f:'json'}),{},ms);
+  if(j.error)throw new Error(j.error.message||'failed');
+  return(j.features||[]).filter(f=>f.geometry).map(f=>({...f.attributes,lat:f.geometry.y,lon:f.geometry.x,d:hav(lat,lon,f.geometry.y,f.geometry.x),st:streetOf(f.attributes.StNam_Full||'')})).sort((a,b)=>a.d-b.d)}
+/* swap a Census estimate for the surveyed point, in place, so a result already picked can be corrected too: close by first,
+   then wider. r.pend resolves true if it moved */
+const refine=r=>r.pend=(async()=>{const s=streetPart(r),la=r.lat,lo=r.lon;for(const [m,ms] of [[600,8000],[2000,25000]]){
+    let h=null;try{h=(await nadNear(r.house,la,lo,m,ms)).find(x=>sameStreet(x.st,s))}catch{}
+    if(h){r.lat=+h.lat.toFixed(6);r.lon=+h.lon.toFixed(6);r.approx=false;return true}}return false})().finally(()=>{r.done=true});
+/* an address nobody else has: look for its number and street around the town at the end of what was typed */
+async function sNad(q){await loadPlaces();const a=addrOf(q),zip=(a.match(/\b(\d{5})(?:-\d{4})?$/)||[])[1],w=a.replace(/[,\s]*\b\d{5}(-\d{4})?$/,'').replace(/,/g,' ').split(/\s+/);
+  for(let k=2;k<w.length;k++){const tail=fold(w.slice(k).join(' ')),t=localPlaces(w.slice(k).join(' '),8).find(r=>{const c=fold(r.name.split(',')[0]);return tail===c||tail.startsWith(c+' ')});if(!t)continue;
+    const city=fold(t.name.split(',')[0]),st=streetOf(w.slice(1,k).join(' '));
+    const hit=(await nadNear(w[0],t.lat,t.lon,12000,9000)).filter(x=>sameStreet(x.st,st)).map(x=>({x,ok:[x.Inc_Muni,x.Post_City].some(c=>fold(c)===city)||!!zip&&x.Zip_Code===zip})).find(o=>o.ok)?.x;
+    if(!hit)return[];const nm=`${w[0]} ${tcase(hit.StNam_Full)}`,cn=t.name.split(',')[0];
+    return[{name:`${nm}, ${cn}, ${US_ST[hit.State]||hit.State}, United States`,sub:`${hit.State} ${hit.Zip_Code||''}`.trim(),addr:`${nm}, ${cn}, ${hit.State} ${hit.Zip_Code||''}`.trim(),type:'address',lat:+hit.lat.toFixed(6),lon:+hit.lon.toFixed(6),cc:'US',src:'nad',house:w[0]}]}
+  return[]}
+/* what a trip keeps of a search result. addr = the postal address, which is what Google Maps is given; approx = an estimated spot */
+const placeOf=R0=>{const r=R0.src0||R0;return{name:r.name,lat:r.lat,lon:r.lon,cc:r.cc||'',tz:r.tz||null,addr:r.addr||'',approx:!!r.approx}};
 /* duplicates collapse into the first; a shipped town takes the online result's point, which marks the town center
    (the Census point is the middle of the city limits, which for some cities is far from downtown), and an address on
    record takes OpenStreetMap's point for the same house number close by, which marks the building itself */
 function merge(lists){const out=[];for(const l of lists)for(const r of l||[]){const a=fold(short(r.name).split(',')[0]);
-    const h=r.house?out.findIndex(o=>o.house&&sameNo(o,String(r.house).toLowerCase())&&hav(o.lat,o.lon,r.lat,r.lon)<1.2):-1;
-    if(h>=0){if(out[h].src==='census'&&r.src!=='census')out[h]={...out[h],lat:r.lat,lon:r.lon,src:'census+'};continue}
+    const h=r.house?out.findIndex(o=>o.house&&sameNo(o,String(r.house).toLowerCase())&&hav(o.lat,o.lon,r.lat,r.lon)<1.2&&sameStreet(streetPart(o),streetPart(r))):-1;
+    if(h>=0){if(out[h].approx&&!r.approx)out[h]={...out[h],lat:r.lat,lon:r.lon,approx:false,pend:null};continue}
     const i=out.findIndex(o=>hav(o.lat,o.lon,r.lat,r.lon)<(r.src==='local'||o.src==='local'?15:3)&&fold(short(o.name).split(',')[0])===a);
     if(i<0)out.push(r);else if(out[i].src==='local'&&r.src!=='local'&&!r.house)out[i]={...out[i],lat:r.lat,lon:r.lon,src:'local+'}}return out.slice(0,7)}
 /* the words typed so far all start a word of the result: lets results for "spring" stand in for "springf" until those arrive */
@@ -463,28 +495,29 @@ const stillMatches=(r,q)=>{const w=fold(r.name).split(' ');return fold(q).split(
    and msg says what to try when they found nothing. */
 function searcher(render){let cur='',busy=false,cenT=0,noT=0,noBusy='';
   const failed=(src,k)=>Date.now()-(GF[src+':'+k]||0)<2e4,phDone=k=>!!GC[k]||failed('p',k)||Date.now()<phOff,cenDone=k=>!!CG[k]||failed('c',k),noDone=k=>!!NG[k]||failed('n',k);
-  const found=(q,k)=>[...(CG[k]||[]),...(GC[k]||[]).filter(r=>sameAddr(r,q)),...(NG[k]||[]).filter(r=>sameNo(r,houseNo(q)))];
+  const found=(q,k)=>[...(CG[k]||[]),...(GC[k]||[]).filter(r=>sameAddr(r,q)),...(NG[k]||PG[k]||[]).filter(r=>sameNo(r,houseNo(q)))];
   // is anything still missing that Nominatim could find?
   const needNo=(q,k)=>isAddr(q)?cenDone(k)&&!found(q,k).length:phDone(k)&&!(GC[k]||[]).length;
   const isFinal=(q,k)=>isAddr(q)?cenDone(k)&&(found(q,k).length>0||phDone(k)&&noDone(k)):phDone(k)&&((GC[k]||[]).length>0||noDone(k));
   const show=()=>{const q=cur,k=q.toLowerCase();if(q.length<2)return;const pt=latLon(q);if(pt)return render([pt],true);
     let on=GC[k];if(!on){let best='';for(const p in GC)if(k.startsWith(p)&&p.length>best.length)best=p;on=best?GC[best].filter(r=>stillMatches(r,q)):[]}
-    on=[...on,...(NG[k]||[])];const fin=isFinal(q,k);
+    on=[...on,...(NG[k]||PG[k]||[])];const fin=isFinal(q,k);
     if(isAddr(q)){const ex=found(q,k);let rest=on.filter(r=>!ex.includes(r));
       if(ex.length)rest=rest.filter(r=>!r.road&&!r.house);   // the address itself is there: other numbers and bare streets are noise
-      else rest=rest.map(r=>r.road?{...r,sub:'Street only, not the exact address · '+r.name.split(',').slice(1,3).join(',').trim()}:r);
+      else rest=rest.map(r=>r.road?{...r,approx:true,addr:addrOf(q),sub:'Street only, not the exact address · '+r.name.split(',').slice(1,3).join(',').trim()}:r);
       const net=fin&&failed('c',k)&&failed('n',k);
-      return render(merge([ex,ex.length?[]:CG[k],rest]),fin,net?'Address search isn’t answering right now. Try again in a minute, or pick the town.'
+      return render(merge([ex,ex.length?[]:CG[k],rest]).map(r=>r.approx&&!r.road?{...r,src0:r,sub:(r.sub?r.sub+' · ':'')+(r.done?'estimated spot on the street':'checking the exact spot…')}:r),fin,net?'Address search isn’t answering right now. Try again in a minute, or pick the town.'
         :/\b\d{5}(-\d{4})?$/.test(q)||/,?\s[a-z]{2}\.?$/i.test(q)&&US_ST[q.replace(/\.$/,'').slice(-2).toUpperCase()]?'That address wasn’t found. Check the spelling, try the street without the number, or pick a place nearby.':'Not found yet. Add the city and state, or the ZIP code.')}
     render(merge([localPlaces(q,on.length?3:5),on]),fin,fin&&!GC[k]&&failed('n',k)?'Place search isn’t answering right now. Try again in a minute, or type a city name.':'')};
   const next=()=>{const k=cur.toLowerCase();show();if(needNo(cur,k)&&!noDone(k)&&noBusy!==k)nomi()};
   const photon=()=>{if(busy)return;const q=cur,k=q.toLowerCase();if(q.length<2||latLon(q)||phDone(k))return;busy=true;
     sPh(addrOf(q)||q).then(r=>{GC[k]=r},()=>{GF['p:'+k]=Date.now();phOff=Date.now()+3e4}).finally(()=>{busy=false;if(cur!==q)photon();next()})};
   const census=()=>{clearTimeout(cenT);const q=cur,k=q.toLowerCase();if(!isAddr(q)||cenDone(k))return;
-    cenT=setTimeout(()=>{if(cur!==q)return;sCensus(addrOf(q)).then(r=>{CG[k]=r},()=>{GF['c:'+k]=Date.now()}).finally(()=>{if(cur===q)next()})},450)};
+    cenT=setTimeout(()=>{if(cur!==q)return;sCensus(addrOf(q)).then(r=>{CG[k]=r;r.forEach(x=>refine(x).then(()=>{if(cur===q)next()}))},()=>{GF['c:'+k]=Date.now()}).finally(()=>{if(cur===q)next()})},450)};
   const nomi=()=>{clearTimeout(noT);const q=cur,k=q.toLowerCase();
     noT=setTimeout(()=>{if(cur!==q||noDone(k)||noBusy===k||!needNo(q,k))return;noNext=Date.now()+1100;noBusy=k;
-      sNo(addrOf(q)||q).then(r=>{NG[k]=r},()=>{GF['n:'+k]=Date.now()}).finally(()=>{if(noBusy===k)noBusy='';if(cur===q)next()})},Math.max(900,noNext-Date.now()))};
+      const part=x=>x.then(l=>{if(l.length){PG[k]=[...(PG[k]||[]),...l];if(cur===q)show()}return l});
+      Promise.allSettled([isAddr(q)?part(sNad(q)):[],part(sNo(addrOf(q)||q))]).then(([a,b])=>{const l=[...(a.value||[]),...(b.value||[])];if(l.length||b.value)NG[k]=l;else GF['n:'+k]=Date.now()}).finally(()=>{if(noBusy===k)noBusy='';if(cur===q)next()})},Math.max(900,noNext-Date.now()))};
   return q=>{cur=q.trim();clearTimeout(noT);if(cur.length<2)return;if(!TWN)loadPlaces().then(()=>{if(cur===q.trim())show()});
     if(!busy)photon();census();next()}}
 {const P=store.get('rt.place',{});Object.assign(C.place,P.p||{});Object.assign(C.st,P.s||{})}
@@ -505,7 +538,7 @@ function goToStop(i){const el=$(`#itin .stop[data-i="${i}"]`);if(!el)return;
 function stopHTML(s,i,n){const role=i===0?'Origin':i===n-1?'Destination':'Stop '+i;
   return `<div class="stop" data-i="${i}"><div class="pin">${i===0?'A':i===n-1?'B':i}</div>
   <div class="ac"><div class="lbl">${role}</div><input value="${esc(s.name)}" placeholder="Search a city, address or place" aria-label="${role}" data-stop="${i}" data-sid="${esc(s.id)}" autocomplete="off" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
-  <div class="sbtn"><button class="ib" data-up="${i}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="ib" data-down="${i}" ${i===n-1?'disabled':''} aria-label="Move down">↓</button><button class="ib" data-del="${i}" ${n<=2?'disabled':''} aria-label="Remove">×</button></div></div>`}
+  <div class="sbtn"><button class="ib" data-up="${i}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="ib" data-down="${i}" ${i===n-1?'disabled':''} aria-label="Move down">↓</button><button class="ib" data-del="${i}" ${n<=2?'disabled':''} aria-label="Remove">×</button></div>${s.approx?`<details class="apx"><summary>Estimated spot on the street</summary>The free address records don’t have this exact building, so the pin can be a few blocks off. Google Maps gets the address itself. To fix the pin: find the place in Google Maps, copy its coordinates (right-click it, or press and hold on a phone), and paste them into the box above.</details>`:''}</div>`}
 function legShell(i){const L=S.legs[i],a=S.stops[i],tz=a.tz||C.tz[key(a)];
   const tzl=tz?`Time at ${esc(short(a.name))} (${esc(tz.replace(/_/g,' '))})`:'Local time at departure point';
   return `<div class="leg"><div class="card${L.min?' min':''}" id="leg${i}">
@@ -556,7 +589,9 @@ $('#itin').addEventListener('keydown',e=>{const inp=e.target;if(inp.dataset.stop
   else if(e.key==='Enter'){e.preventDefault();pick(+inp.dataset.stop,acList[acSel<0?0:acSel])}else if(e.key==='Escape')ul.hidden=true});
 $('#itin').addEventListener('focusout',e=>{if(e.target.dataset.stop!=null)setTimeout(()=>{const ul=e.target.nextElementSibling;if(ul)ul.hidden=true},200)});
 function pick(i,r){if(!r)return;const f=document.activeElement;if(f?.dataset?.stop!=null&&+f.dataset.stop===i)f.blur();   // done typing in this box
-  Object.assign(S.stops[i],{name:r.name,lat:r.lat,lon:r.lon,cc:r.cc,tz:r.tz||null});save();renderItin();plan()}
+  const T=S.stops[i],fix=r.type==='point'&&T.approx;   // coordinates pasted into an estimated address correct its spot and keep its name
+  Object.assign(T,fix?{lat:r.lat,lon:r.lon,tz:null,approx:false,addr:'',set:true}:{...placeOf(r),set:false});save();renderItin();plan();
+  if(r.pend&&!(r.src0||r).done){const at=key(T);r.pend.then(m=>{if(m&&S.stops.includes(T)&&key(T)===at){Object.assign(T,placeOf(r));save();renderItin();plan()}else if(S.stops.includes(T)&&T.approx)renderItin()})}}
 
 $('#itin').addEventListener('click',e=>{const b=e.target.closest('[data-pick],[data-mode],[data-add],[data-del],[data-up],[data-down]');if(!b)return;const d=b.dataset;
   if(d.pick!=null){pick(+d.i,acList[+d.pick]);return}
@@ -1300,7 +1335,10 @@ function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.t
    the right side of a divided highway). Its links can only add that as a stop. */
 function gmapsRow(i,r){const el=$('#gm'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1];el.hidden=!r||!r.coords||a?.lat==null||b?.lat==null;if(el.hidden){el.innerHTML='';return}
   const v=legVia(i),p=v?r.coords.reduce((m,c)=>{const d=hav(v.lat,v.lon,c[1],c[0]);return d<m.d?{d,c}:m},{d:1e9,c:null}).c:null;
-  const u=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}${p?`&waypoints=${p[1].toFixed(5)}%2C${p[0].toFixed(5)}`:''}&travel_mode=driving`;
+  // a street address goes as text: Google knows the building, while the app's own spot may be an estimate that Google would
+  // name after whatever house is nearest
+  const at=x=>encodeURIComponent(!x.set&&(x.addr||(/^\d+\S*\s+[^,]+,.+,/.test(x.name)?x.name:''))||x.lat+','+x.lon);
+  const u=`https://www.google.com/maps/dir/?api=1&origin=${at(a)}&destination=${at(b)}${p?`&waypoints=${p[1].toFixed(5)}%2C${p[0].toFixed(5)}`:''}&travel_mode=driving`;
   el.innerHTML=`<a class="btn gmb" href="${u}" target="_blank" rel="noopener" aria-label="Send leg ${i+1} to Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/></svg>Send Leg to Google Maps</a>${
     p?`<small>${v.detour?'Uses your detour':'Uses this route'}. Google shows it as an extra stop; just drive on past.${v.detour?' Check that it avoids the closure.':''}</small>`:''}`}
 function renderLeg(i){gmapsRow(i,R[i]);const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
@@ -1928,14 +1966,14 @@ const b64u={enc:b=>{let s='';new Uint8Array(b).forEach(c=>s+=String.fromCharCode
 async function zip(str,mode){const cs=mode==='d'?new DecompressionStream('deflate-raw'):new CompressionStream('deflate-raw');
   const out=new Blob([mode==='d'?str:new TextEncoder().encode(str)]).stream().pipeThrough(cs);return new Uint8Array(await new Response(out).arrayBuffer())}
 const r5=x=>Math.round(x*1e5)/1e5;
-async function tripToken(){const t={v:1,s:S.stops.map(x=>[x.name||'',x.lat!=null?r5(x.lat):null,x.lon!=null?r5(x.lon):null,x.cc||'',x.tz||'']),
+async function tripToken(){const t={v:1,s:S.stops.map(x=>[x.name||'',x.lat!=null?r5(x.lat):null,x.lon!=null?r5(x.lon):null,x.cc||'',x.tz||'',...(x.addr||x.approx||x.set?[x.addr||'',x.approx?1:x.set?2:0]:[])]),
     l:S.legs.map(L=>[L.mode==='continue'?1:0,L.dt||'',+L.buf||0,L.via?[r5(L.via.lat),r5(L.via.lon),L.via.label||'',...(L.via.detour?[(L.via.avoid||[]).filter(a=>a&&typeof a==='object').map(a=>[a.label||'',a.lat,a.lon,(a.desc||'').slice(0,140),a.src||''])]:[])]:0])};
   const j=JSON.stringify(t);
   if(window.CompressionStream){try{return 'z'+b64u.enc(await zip(j))}catch{}}
   return 'j'+b64u.enc(new TextEncoder().encode(j))}
 async function tokenToTrip(tok){const raw=tok[0]==='z'?new TextDecoder().decode(await zip(b64u.dec(tok.slice(1)),'d')):new TextDecoder().decode(b64u.dec(tok.slice(1)));
   const t=JSON.parse(raw);if(t.v!==1||!Array.isArray(t.s)||t.s.length<2||!Array.isArray(t.l)||t.l.length!==t.s.length-1)throw new Error('bad');
-  const stops=t.s.map(([n,la,lo,cc,tz])=>({id:uid(),name:String(n||''),...(typeof la==='number'&&typeof lo==='number'&&Math.abs(la)<=90&&Math.abs(lo)<=180?{lat:la,lon:lo}:{}),cc:String(cc||''),tz:tz&&/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz)?tz:null}));
+  const stops=t.s.map(([n,la,lo,cc,tz,ad,ap])=>({id:uid(),name:String(n||''),addr:String(ad||'').slice(0,200),approx:ap===1,set:ap===2,...(typeof la==='number'&&typeof lo==='number'&&Math.abs(la)<=90&&Math.abs(lo)<=180?{lat:la,lon:lo}:{}),cc:String(cc||''),tz:tz&&/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz)?tz:null}));
   const legs=t.l.map(([m,dt,buf,via],k)=>{const L={mode:m===1&&k>0?'continue':'depart',dt:/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(dt)?dt:'',buf:Math.max(0,Math.min(1440,+buf||0))};
     if(Array.isArray(via)&&typeof via[0]==='number'&&typeof via[1]==='number')L.via={lat:via[0],lon:via[1],label:String(via[2]||''),for:key(stops[k])+'>'+key(stops[k+1]),
       ...(Array.isArray(via[3])?{detour:true,avoid:via[3].slice(0,10).filter(a=>Array.isArray(a)&&typeof a[1]==='number'&&typeof a[2]==='number').map(a=>({label:String(a[0]||'Road closed'),lat:a[1],lon:a[2],desc:String(a[3]||''),src:String(a[4]||'')}))}:{})};return L});
@@ -2261,7 +2299,7 @@ function routeTags(base){const all=base.ok,b=f=>all.reduce((m,x)=>f(x)<f(m)?x:m)
 /* turn a schedule into the app's stops and legs */
 function planToTrip(res){const {q,sc}=res,rt=sc.rt,tzK=k=>tzAtK(rt,k,q.o.tz);
   const mk=(p,name,k)=>({id:uid(),name,lat:+p.lat.toFixed(5),lon:+p.lon.toFixed(5),cc:isUS(p)?'US':'',tz:tzK(k)});
-  const stops=[{...mk(q.o,q.o.name,0),cc:q.o.cc||'',tz:tzK(0)},...sc.stops.map(s=>mk(s,s.name,coordAt(rt,s.pos).k)),{...mk(q.d,q.d.name,rt.coords.length-1),cc:q.d.cc||''}];
+  const stops=[{...mk(q.o,q.o.name,0),cc:q.o.cc||'',tz:tzK(0),addr:q.o.addr||'',approx:!!q.o.approx},...sc.stops.map(s=>mk(s,s.name,coordAt(rt,s.pos).k)),{...mk(q.d,q.d.name,rt.coords.length-1),cc:q.d.cc||'',addr:q.d.addr||'',approx:!!q.d.approx}];
   const pts=[0,...sc.stops.map(s=>s.pos),sc.T],legs=[];
   for(let j=0;j<stops.length-1;j++){const prev=sc.stops[j-1],L=!prev||prev.type==='overnight'?{mode:'depart',dt:utcToInput(j===0?sc.days[0].start:sc.days[prev.day+1].start,stops[j].tz),buf:0}:{mode:'continue',dt:'',buf:BUFM[prev.type]};
     if(rt.alt){const m=coordAt(rt,(pts[j]+pts[j+1])/2);L.via={lat:+m.lat.toFixed(5),lon:+m.lon.toFixed(5),label:'planned route',for:key(stops[j])+'>'+key(stops[j+1])}}
@@ -2276,12 +2314,12 @@ function pqAuto(id){const inp=$('#'+id),ul=inp.nextElementSibling;let list=[];
   const show=(l,final,msg)=>{if(document.activeElement!==inp||inp.value.trim().length<2)return;list=l;ul.hidden=false;ul.innerHTML=l.map((r,k)=>`<li role="option" data-k="${k}">${esc(short(r.name))}<br><small>${esc(r.sub||r.name.split(',').slice(2).join(',').trim()||r.type||'')}</small></li>`).join('')+(final?(l.length?'':`<li class="mute">${esc(msg||'No matches. Try a city name, zip code or full address.')}</li>`):'<li class="mute">Searching…</li>');inp.setAttribute('aria-expanded',!ul.hidden)};
   const run=searcher(show);inp.addEventListener('focus',()=>loadPlaces());
   inp.addEventListener('input',()=>{pqPlace[id]=null;const v=inp.value.trim();if(v.length<2){ul.hidden=true;return}run(v)});
-  const pick=k=>{const r=list[k];if(!r)return;pqPlace[id]={name:r.name,lat:r.lat,lon:r.lon,cc:r.cc,tz:r.tz||null};inp.value=r.name;ul.hidden=true;inp.setAttribute('aria-expanded','false')};
+  const pick=k=>{const r=list[k];if(!r)return;const P=pqPlace[id]=placeOf(r);if(r.pend&&!(r.src0||r).done)r.pend.then(m=>{if(m&&pqPlace[id]===P)Object.assign(P,placeOf(r))});inp.value=r.name;ul.hidden=true;inp.setAttribute('aria-expanded','false')};
   ul.addEventListener('mousedown',e=>{const li=e.target.closest('[data-k]');if(li){e.preventDefault();pick(+li.dataset.k)}});
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!ul.hidden&&list.length){e.preventDefault();pick(0)}if(e.key==='Escape'&&!ul.hidden){e.stopPropagation();e.preventDefault();ul.hidden=true}});
   inp.addEventListener('blur',()=>setTimeout(()=>ul.hidden=true,150))}
 function openPlanner(){const f=$('#planForm'),last=S.plan?.q,a=S.stops[0],b=S.stops[S.stops.length-1];
-  const setP=(id,p)=>{pqPlace[id]=p&&p.lat!=null?{name:p.name,lat:p.lat,lon:p.lon,cc:p.cc||'',tz:p.tz||null}:null;$('#'+id).value=pqPlace[id]?.name||''};
+  const setP=(id,p)=>{pqPlace[id]=p&&p.lat!=null?placeOf(p):null;$('#'+id).value=pqPlace[id]?.name||''};
   setP('pqO',a?.lat!=null?a:last?.o);setP('pqD',b?.lat!=null&&S.stops.length>1?b:last?.d);
   $('#pqL').value=last&&!last.leaveAuto&&last.leaveSet&&last.leave>=todayStr()?last.leave:'';$('#pqL').min=todayStr();$('#pqA').value=last?.arrive&&last.arrive>=todayStr()?last.arrive:'';$('#pqA').min=todayStr();
   if(last){$('#pqMin').value=last.minH??'';$('#pqMax').value=last.maxH??'';$('#pqStops').value='';$('#pqPets').checked=!!last.pets;
