@@ -86,6 +86,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .apx{grid-column:2/-1;margin-top:-4px;font-size:13px;color:var(--mute)}.apx b{color:var(--warn);display:block}
 .pinb{border:0;background:none;padding:6px 0;min-height:32px;font:inherit;color:var(--info);text-decoration:underline;cursor:pointer;text-align:left}
 #pinbar{position:absolute;left:50%;transform:translateX(-50%);bottom:26px;z-index:1100;width:min(440px,calc(100% - 20px));background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 8px 24px #0004;font-size:14px}
+#estBtns{display:grid;gap:8px;margin-top:14px}#estBtns .btn{text-align:center;text-decoration:none;min-height:44px;display:flex;align-items:center;justify-content:center}#estBtns a.btn,#estBtns a.btn:visited{color:var(--ink)}
 #pinbar[hidden]{display:none}#pinbar p{margin:0 0 8px}#pinbar div{display:flex;gap:8px;flex-wrap:wrap}#pinbar .btn{flex:1 1 auto}
 .pinmk{cursor:grab;filter:drop-shadow(0 2px 3px #0007)}.pinmk svg{display:block}
 .ac input{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
@@ -326,6 +327,13 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <div class="links" style="justify-content:flex-end"><button class="btn" value="close">Close</button><button class="btn pri" type="button" id="shareCopy">Copy link</button></div>
   </form>
 </dialog>
+<dialog id="estDlg" aria-labelledby="estTitle">
+  <h2 id="estTitle" style="margin-top:0">This location is estimated</h2>
+  <p id="estMsg"></p>
+  <p class="mute">Google Maps gets the address itself, so it may take you to a different spot than the pin here.</p>
+  <div id="estBtns"></div>
+</dialog>
+
 <dialog id="keyDlg">
   <form method="dialog">
     <h2 style="margin-top:0">Live traffic and road closures</h2>
@@ -1350,7 +1358,7 @@ function gmapsRow(i,r){const el=$('#gm'+i);if(!el)return;const a=S.stops[i],b=S.
   // name after whatever house is nearest. That holds for a pin moved by hand too
   const at=x=>encodeURIComponent(x.addr||(/^\d+\S*\s+[^,]+,.+,/.test(x.name)?x.name:'')||x.lat+','+x.lon);
   const u=`https://www.google.com/maps/dir/?api=1&origin=${at(a)}&destination=${at(b)}${p?`&waypoints=${p[1].toFixed(5)}%2C${p[0].toFixed(5)}`:''}&travel_mode=driving`;
-  el.innerHTML=`<a class="btn gmb" href="${u}" target="_blank" rel="noopener" aria-label="Send leg ${i+1} to Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/></svg>Send Leg to Google Maps</a>${
+  el.innerHTML=`<a class="btn gmb" data-gm="${i}" href="${u}" target="_blank" rel="noopener" aria-label="Send leg ${i+1} to Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/></svg>Send Leg to Google Maps</a>${
     p?`<small>${v.detour?'Uses your detour':'Uses this route'}. Google shows it as an extra stop; just drive on past.${v.detour?' Check that it avoids the closure.':''}</small>`:''}`}
 function renderLeg(i){gmapsRow(i,R[i]);const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
   if(!r||a.lat==null||b.lat==null){msg('Choose both ends of this leg to see its forecast.','mute');$('#badge'+i).innerHTML='';return}
@@ -1499,6 +1507,16 @@ $('#pinSave').addEventListener('click',()=>{if(!pinEd)return;const s=S.stops.fin
   const nk=key({lat:+ll.lat.toFixed(6),lon:+ll.lng.toFixed(6)});fitSkip=S.stops.map(x=>x===s?nk:key(x)).join('|');   // stay zoomed in on the pin while the route is worked out again
   moveStop(s,ll.lat,ll.lng,{set:true})});
 $('#itin').addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(b)pinStart(b.dataset.pin)});
+/* sending a leg to Google Maps while one of its ends is only an estimated spot: say so first, and offer to set the pin.
+   The way on to Google is a real link, so browsers don't block it as a pop-up */
+$('#itin').addEventListener('click',e=>{const g=e.target.closest('[data-gm]');if(!g)return;const i=+g.dataset.gm,est=[S.stops[i],S.stops[i+1]].filter(s=>s&&s.approx);if(!est.length)return;
+  e.preventDefault();const nm=est.map(s=>`<b>${esc(short(s.name))}</b>`).join(' and ');
+  $('#estTitle').textContent=est.length>1?'These locations are estimated':'This location is estimated';
+  $('#estMsg').innerHTML=`RoadSight’s pin${est.length>1?'s':''} for ${nm} ${est.length>1?'are':'is'} a best guess and can be a few blocks off.`;
+  $('#estBtns').innerHTML=est.map((s,k)=>`<button class="btn pri" type="button" data-estpin="${esc(s.id)}">${est.length>1?`Set exact location: ${esc(short(s.name).split(',')[0])}`:'Set exact location'}</button>`).join('')
+    +`<a class="btn" data-estgo="1" href="${esc(g.href)}" target="_blank" rel="noopener">Continue to Google Maps</a><button class="btn" type="button" data-cancel="1">Cancel</button>`;
+  $('#estDlg').showModal()});
+$('#estDlg').addEventListener('click',e=>{const p=e.target.closest('[data-estpin]');if(p){$('#estDlg').close();pinStart(p.dataset.estpin)}else if(e.target.closest('[data-estgo]'))setTimeout(()=>$('#estDlg').close(),0)});
 /* ordinary construction cones that would overlap on screen become one cone with a count; they split apart as you zoom in.
    Closures (red cones, the pulsing ones included) and severe incidents are never grouped. The road stripes stay as they are. */
 let wzPts=[],wzClu=null,wzZoomHooked=false;
