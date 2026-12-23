@@ -14,10 +14,12 @@ The typical public fast-charging rate is not published by EIA; FAST below is a p
 Q3 2026 report on Tesla Supercharger prices (non-member average; members paid about $0.40/kWh). Update it
 when a newer report is out.
 
-Nothing runs this automatically: run it (EIA publishes gasoline prices on Monday afternoons) and commit
-prices.json to refresh the estimates.
+The GitHub workflow .github/workflows/prices.yml runs this every Wednesday and commits prices.json when
+prices changed. If a download fails or a price looks wrong, it stops and the old file stays.
+
+    python3 tools/build_prices.py --same prices.json     (exit 0 if only the build date differs from the last commit)
 """
-import datetime, io, json, sys, urllib.request
+import datetime, io, json, subprocess, sys, urllib.request
 
 FAST = {'rate': 0.57, 'member': 0.40, 'source': 'Paren, Q3 2026 report on Tesla Supercharger prices (non-member average)'}
 GAS = {'regular': 'EPMR', 'midgrade': 'EPMM', 'premium': 'EPMP', 'diesel': 'EPD2D'}
@@ -100,6 +102,13 @@ def main(dest):
             sys.exit(f'no U.S. average for {fuel}; EIA may have changed its sheets')
     if len(elec) < 50 or not elec_us:
         sys.exit(f'only {len(elec)} states of electricity prices; EIA may have changed its table')
+    # a changed sheet layout could put the wrong number in a cell: refuse anything outside a plausible range
+    bad = [f'{f} {a} {v}' for f, m in gas.items() for a, v in m.items() if not 1 <= v <= 12]
+    bad += [f'electricity {a} {v}' for a, v in elec.items() if not 5 <= v <= 90]
+    if bad:
+        sys.exit('implausible prices: ' + ', '.join(bad[:10]))
+    if (datetime.date.today() - week).days > 21:
+        sys.exit(f'the newest fuel prices are from {week}; EIA may have moved its files')
     data = {'week': week.isoformat(), 'gas': gas, 'elecMonth': month, 'elec': elec, 'elecUS': elec_us, 'fast': FAST,
             'source': 'U.S. Energy Information Administration (weekly retail fuel prices; Electric Power Monthly table 5.6.A)',
             'built': datetime.date.today().isoformat()}
@@ -109,7 +118,16 @@ def main(dest):
           + ', '.join(f'{k} {len(v)} areas' for k, v in gas.items()))
 
 
+def same(path):
+    new = json.load(open(path))
+    old = json.loads(subprocess.check_output(['git', 'show', f'HEAD:{path}']))
+    new.pop('built', None), old.pop('built', None)
+    return new == old
+
+
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--same':
+        sys.exit(0 if same(sys.argv[2]) else 1)
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     main(sys.argv[1])

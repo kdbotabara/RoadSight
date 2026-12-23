@@ -1,0 +1,36 @@
+# Refresh prices.json (fuel and electricity prices for the trip cost estimates) once a week.
+# EIA posts fuel prices on Monday afternoons, or Tuesday in holiday weeks, so this runs on Wednesday.
+# It can also be started by hand: Actions tab > Refresh fuel prices > Run workflow.
+name: Refresh fuel prices
+on:
+  schedule:
+    - cron: '23 12 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: write   # save prices.json
+  pages: write      # ask for the site to be published again
+concurrency: prices
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install xlrd==2.0.1 openpyxl==3.1.5
+      - run: python3 tools/build_prices.py prices.json
+      - name: Save and publish if the prices changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python3 tools/build_prices.py --same prices.json; then echo "Prices haven't changed"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prices.json
+          git commit -m "Refresh fuel prices"
+          git pull --rebase
+          git push
+          # a commit made by a workflow doesn't republish a Pages site by itself
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds"
