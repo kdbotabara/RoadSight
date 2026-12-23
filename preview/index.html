@@ -83,7 +83,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .pin{width:40px;height:40px;border-radius:50%;background:var(--road);color:#fff;display:grid;place-items:center;font-weight:800;border:3px solid var(--sign)}
 .stop .lbl{font-size:13px;color:var(--mute)}
 .ac{position:relative}
-.apx{grid-column:2/-1;margin-top:-4px;font-size:13px;color:var(--mute)}.apx summary{cursor:pointer;color:var(--warn);padding:4px 0}
+.apx{grid-column:2/-1;margin-top:-4px;font-size:13px;color:var(--mute)}.apx b{color:var(--warn);display:block}
+.pinb{border:0;background:none;padding:6px 0;min-height:32px;font:inherit;color:var(--info);text-decoration:underline;cursor:pointer;text-align:left}
+#pinbar{position:absolute;left:50%;transform:translateX(-50%);bottom:26px;z-index:1100;width:min(440px,calc(100% - 20px));background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 8px 24px #0004;font-size:14px}
+#pinbar[hidden]{display:none}#pinbar p{margin:0 0 8px}#pinbar div{display:flex;gap:8px;flex-wrap:wrap}#pinbar .btn{flex:1 1 auto}
+.pinmk{cursor:grab;filter:drop-shadow(0 2px 3px #0007)}.pinmk svg{display:block}
 .ac input{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
 .ac ul{position:absolute;z-index:1000;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003}
 .ac li{padding:9px 10px;border-radius:6px;cursor:pointer}.ac li small{color:var(--mute)}
@@ -284,7 +288,8 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
     <div id="tripsum"></div>
     <p class="mute" style="margin-top:18px">Routes: OpenStreetMap / OSRM (drive times assume normal traffic). Forecasts (next 7 days) and alerts: NOAA National Weather Service. Outlooks (days 8–14): NOAA Climate Prediction Center. Past years: NOAA NCEI station records (GHCN-Daily). US only. Live traffic incidents and closures: TomTom, with your own free key. Always check official road reports before you set off.</p>
   </section>
-  <section id="mapwrap" aria-label="Route map"><div id="map"></div><div id="mapnote">Add an origin and a destination to see the route.</div></section>
+  <section id="mapwrap" aria-label="Route map"><div id="map"></div><div id="mapnote">Add an origin and a destination to see the route.</div>
+    <div id="pinbar" role="group" aria-label="Move the pin" hidden><p><b>Move the pin for <span id="pinName"></span></b><br>Drag the red pin, or tap the right spot on the map.</p><div><button class="btn" type="button" id="pinSat" aria-pressed="false">Satellite</button><button class="btn" type="button" id="pinCancel">Cancel</button><button class="btn pri" type="button" id="pinSave">Save spot</button></div></div></section>
 </main>
 
 <dialog id="planDlg" aria-labelledby="planTitle">
@@ -535,10 +540,12 @@ async function placeName(lat,lon){const k=lat.toFixed(2)+','+lon.toFixed(2);if(k
 function goToStop(i){const el=$(`#itin .stop[data-i="${i}"]`);if(!el)return;
   el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
   el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');clearTimeout(goToStop.t);goToStop.t=setTimeout(()=>el.classList.remove('flash'),1800)}
+const isAddrStop=s=>s.lat!=null&&(!!s.addr||s.approx||s.set||/^\d+\S*\s+[^,]+,.+,/.test(s.name));
 function stopHTML(s,i,n){const role=i===0?'Origin':i===n-1?'Destination':'Stop '+i;
   return `<div class="stop" data-i="${i}"><div class="pin">${i===0?'A':i===n-1?'B':i}</div>
   <div class="ac"><div class="lbl">${role}</div><input value="${esc(s.name)}" placeholder="Search a city, address or place" aria-label="${role}" data-stop="${i}" data-sid="${esc(s.id)}" autocomplete="off" role="combobox" aria-expanded="false"><ul hidden role="listbox"></ul></div>
-  <div class="sbtn"><button class="ib" data-up="${i}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="ib" data-down="${i}" ${i===n-1?'disabled':''} aria-label="Move down">↓</button><button class="ib" data-del="${i}" ${n<=2?'disabled':''} aria-label="Remove">×</button></div>${s.approx?`<details class="apx"><summary>Estimated spot on the street</summary>The free address records don’t have this exact building, so the pin can be a few blocks off. Google Maps gets the address itself. To fix the pin: find the place in Google Maps, copy its coordinates (right-click it, or press and hold on a phone), and paste them into the box above.</details>`:''}</div>`}
+  <div class="sbtn"><button class="ib" data-up="${i}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="ib" data-down="${i}" ${i===n-1?'disabled':''} aria-label="Move down">↓</button><button class="ib" data-del="${i}" ${n<=2?'disabled':''} aria-label="Remove">×</button></div>${isAddrStop(s)?`<div class="apx">${s.approx?`<b>Estimated spot on the street</b> The free address records don’t have this exact building, so the pin can be a few blocks off. `
+    :s.set?'Pin placed by you. ':''}<button class="pinb" type="button" data-pin="${esc(s.id)}">${s.approx?'Move the pin to the right spot':s.set?'Move it again':'Wrong spot? Move the pin'}</button></div>`:''}</div>`}
 function legShell(i){const L=S.legs[i],a=S.stops[i],tz=a.tz||C.tz[key(a)];
   const tzl=tz?`Time at ${esc(short(a.name))} (${esc(tz.replace(/_/g,' '))})`:'Local time at departure point';
   return `<div class="leg"><div class="card${L.min?' min':''}" id="leg${i}">
@@ -588,10 +595,14 @@ $('#itin').addEventListener('keydown',e=>{const inp=e.target;if(inp.dataset.stop
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();acSel=(acSel+(e.key==='ArrowDown'?1:-1)+lis.length)%lis.length;lis.forEach((l,k)=>l.setAttribute('aria-selected',k===acSel))}
   else if(e.key==='Enter'){e.preventDefault();pick(+inp.dataset.stop,acList[acSel<0?0:acSel])}else if(e.key==='Escape')ul.hidden=true});
 $('#itin').addEventListener('focusout',e=>{if(e.target.dataset.stop!=null)setTimeout(()=>{const ul=e.target.nextElementSibling;if(ul)ul.hidden=true},200)});
+/* move a stop's spot but keep the stop; a detour or safer route chosen for a leg next to it stays when the move is short */
+function moveStop(T,lat,lon,x){const i=S.stops.indexOf(T);if(i<0)return;const vias=[i-1,i].filter(k=>k>=0&&legVia(k)&&hav(T.lat,T.lon,lat,lon)<10);
+  Object.assign(T,{lat:+(+lat).toFixed(6),lon:+(+lon).toFixed(6),approx:false,...x});vias.forEach(k=>S.legs[k].via.for=key(S.stops[k])+'>'+key(S.stops[k+1]));save();renderItin();plan()}
 function pick(i,r){if(!r)return;const f=document.activeElement;if(f?.dataset?.stop!=null&&+f.dataset.stop===i)f.blur();   // done typing in this box
   const T=S.stops[i],fix=r.type==='point'&&T.approx;   // coordinates pasted into an estimated address correct its spot and keep its name
-  Object.assign(T,fix?{lat:r.lat,lon:r.lon,tz:null,approx:false,addr:'',set:true}:{...placeOf(r),set:false});save();renderItin();plan();
-  if(r.pend&&!(r.src0||r).done){const at=key(T);r.pend.then(m=>{if(m&&S.stops.includes(T)&&key(T)===at){Object.assign(T,placeOf(r));save();renderItin();plan()}else if(S.stops.includes(T)&&T.approx)renderItin()})}}
+  if(fix){moveStop(T,r.lat,r.lon,{set:true});return}
+  Object.assign(T,{...placeOf(r),set:false});save();renderItin();plan();
+  if(r.pend&&!(r.src0||r).done){const at=key(T);r.pend.then(m=>{if(m&&S.stops.includes(T)&&key(T)===at)moveStop(T,placeOf(r).lat,placeOf(r).lon);else if(S.stops.includes(T)&&T.approx)renderItin()})}}
 
 $('#itin').addEventListener('click',e=>{const b=e.target.closest('[data-pick],[data-mode],[data-add],[data-del],[data-up],[data-down]');if(!b)return;const d=b.dataset;
   if(d.pick!=null){pick(+d.i,acList[+d.pick]);return}
@@ -1336,8 +1347,8 @@ function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.t
 function gmapsRow(i,r){const el=$('#gm'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1];el.hidden=!r||!r.coords||a?.lat==null||b?.lat==null;if(el.hidden){el.innerHTML='';return}
   const v=legVia(i),p=v?r.coords.reduce((m,c)=>{const d=hav(v.lat,v.lon,c[1],c[0]);return d<m.d?{d,c}:m},{d:1e9,c:null}).c:null;
   // a street address goes as text: Google knows the building, while the app's own spot may be an estimate that Google would
-  // name after whatever house is nearest
-  const at=x=>encodeURIComponent(!x.set&&(x.addr||(/^\d+\S*\s+[^,]+,.+,/.test(x.name)?x.name:''))||x.lat+','+x.lon);
+  // name after whatever house is nearest. That holds for a pin moved by hand too
+  const at=x=>encodeURIComponent(x.addr||(/^\d+\S*\s+[^,]+,.+,/.test(x.name)?x.name:'')||x.lat+','+x.lon);
   const u=`https://www.google.com/maps/dir/?api=1&origin=${at(a)}&destination=${at(b)}${p?`&waypoints=${p[1].toFixed(5)}%2C${p[0].toFixed(5)}`:''}&travel_mode=driving`;
   el.innerHTML=`<a class="btn gmb" href="${u}" target="_blank" rel="noopener" aria-label="Send leg ${i+1} to Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/></svg>Send Leg to Google Maps</a>${
     p?`<small>${v.detour?'Uses your detour':'Uses this route'}. Google shows it as an extra stop; just drive on past.${v.detour?' Check that it avoids the closure.':''}</small>`:''}`}
@@ -1465,10 +1476,29 @@ function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map u
     legIncidents(r).forEach(x=>{if(!x._c||ttWork(x))return;const k=INC_ICON(x.iconCategory);
       L.marker([x._c[1],x._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc ${k}${incSev(x)>=3?' pulse':''}">${INC_SVG[k]}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
        .bindTooltip(`${esc(CAT[x.iconCategory]||'Incident')}${x.roadNumbers?.length?' on '+esc(x.roadNumbers.join(', ')):''}: ${esc(x.events?.map(e=>e.description).join('; ')||'')}`).addTo(wzLayer)})});
-  const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);
+  const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);if(pinEd&&pinEd.id===s.id)return;
     L.marker([s.lat,s.lon],{title:`${short(s.name)}: show in the trip panel`,icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).on('click',()=>goToStop(i)).addTo(layer)});
-  const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(b.length&&sig!==fitSig){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
+  const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(pinEd&&!S.stops.some(s=>s.id===pinEd.id&&key(s)===pinEd.at))pinEnd();
+  if(b.length&&sig!==fitSig&&!pinEd&&fitSkip!==S.stops.map(key).join('|')){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
   drawWzClusters();drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();if(svcOn)svcSched();else drawSvc()}
+/* moving a stop's pin by hand: its own step with Save and Cancel, so a pin never moves by accident while panning the map.
+   Drag it, tap the map, or use the arrow keys; satellite pictures help to recognise the building */
+let pinEd=null,fitSkip='',pinSat=null;
+function pinEnd(){if(!pinEd)return;pinEd.mk.remove();map.off('click',pinEd.click);if(pinSat){pinSat.remove();pinSat=null}pinEd=null;$('#pinbar').hidden=true}
+function pinStart(id){const s=S.stops.find(x=>x.id===id);if(!s||s.lat==null)return;if(!map){$('#mapnote').scrollIntoView({block:'center'});return}
+  pinEnd();const mk=L.marker([s.lat,s.lon],{draggable:true,autoPan:true,zIndexOffset:3000,title:'Drag to the right spot',alt:'Pin to move. Use the arrow keys to nudge it',icon:L.divIcon({className:'pinmk',iconSize:[40,52],iconAnchor:[20,51],
+    html:'<svg viewBox="0 0 40 52" width="40" height="52" aria-hidden="true"><path d="M20 51S38 32 38 19A18 18 0 1 0 2 19C2 32 20 51 20 51Z" fill="#c0261b" stroke="#fff" stroke-width="2.5"/><circle cx="20" cy="19" r="7" fill="#fff"/></svg>'})});
+  pinEd={id,at:key(s),mk,click:e=>mk.setLatLng(e.latlng)};drawMap();mk.addTo(map);map.on('click',pinEd.click);map.closePopup();map.setView([s.lat,s.lon],16);
+  mk.getElement()?.addEventListener('keydown',e=>{const d={ArrowUp:[0,-6],ArrowDown:[0,6],ArrowLeft:[-6,0],ArrowRight:[6,0]}[e.key];if(!d)return;e.preventDefault();e.stopPropagation();mk.setLatLng(map.containerPointToLatLng(map.latLngToContainerPoint(mk.getLatLng()).add(d)))});
+  $('#pinName').textContent=short(s.name);$('#pinSat').setAttribute('aria-pressed','false');$('#pinSat').textContent='Satellite';$('#pinbar').hidden=false;$('#mapwrap').scrollIntoView({behavior:'smooth',block:'nearest'});$('#pinSave').focus({preventScroll:true})}
+['click','dblclick','mousedown','touchstart','pointerdown','wheel'].forEach(t=>$('#pinbar').addEventListener(t,e=>e.stopPropagation()));
+$('#pinSat').addEventListener('click',()=>{const on=!pinSat;if(on)pinSat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:17,zIndex:5,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);else{pinSat.remove();pinSat=null}
+  $('#pinSat').setAttribute('aria-pressed',on);$('#pinSat').textContent=on?'Street map':'Satellite'});
+$('#pinCancel').addEventListener('click',()=>{const id=pinEd?.id;pinEnd();fitSig='';drawMap();document.querySelector(`[data-pin="${id}"]`)?.focus({preventScroll:true})});
+$('#pinSave').addEventListener('click',()=>{if(!pinEd)return;const s=S.stops.find(x=>x.id===pinEd.id),ll=pinEd.mk.getLatLng();pinEnd();if(!s)return;
+  const nk=key({lat:+ll.lat.toFixed(6),lon:+ll.lng.toFixed(6)});fitSkip=S.stops.map(x=>x===s?nk:key(x)).join('|');   // stay zoomed in on the pin while the route is worked out again
+  moveStop(s,ll.lat,ll.lng,{set:true})});
+$('#itin').addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(b)pinStart(b.dataset.pin)});
 /* ordinary construction cones that would overlap on screen become one cone with a count; they split apart as you zoom in.
    Closures (red cones, the pulsing ones included) and severe incidents are never grouped. The road stripes stay as they are. */
 let wzPts=[],wzClu=null,wzZoomHooked=false;
