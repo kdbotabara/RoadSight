@@ -175,6 +175,8 @@ details pre{white-space:pre-wrap;font:13px/1.45 Overpass,sans-serif;margin:8px 0
 .secs h3{margin:0;font-size:15px}.secs .ss{color:var(--mute);font-size:14px;font-weight:400;flex:1 1 auto;min-width:0}
 .sec.l2{border-left-color:var(--sign)!important}.sec.l3{border-left-color:var(--bad)!important}.sec.l3 .ss{color:var(--bad);font-weight:600}.sec.l2 .ss{color:var(--ink);font-weight:600}.sec.l1 .ss{font-style:italic}
 .sb{padding:2px 12px 12px}.sb>:first-child{margin-top:0}.srcw{margin:0;padding:12px}
+.mwx{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 12px;text-align:left;font:inherit;font-size:15px;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.mwx:hover{border-color:currentColor}.mwx>span:not(.spin){flex:1;min-width:0}.mwx b{margin-right:4px}.mwx svg{flex:none}.mwx i{font-style:normal;font-size:20px;line-height:1;color:var(--mute)}
 .card:not(.min) .badge.dup{display:none}
 .tripstat{border:1px solid var(--line);border-left:6px solid var(--ok);border-radius:10px;background:var(--paper);padding:12px 14px;margin:0 0 12px}.tripstat[hidden]{display:none}
 .tripstat.warn{border-left-color:var(--sign)}.tripstat.bad{border-left-color:var(--bad)}.tripstat.na{border-left-color:var(--mute)}
@@ -605,6 +607,7 @@ $('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]'),
 $('#itin').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('details.srcd'))return;const L=S.legs[+d.dataset.src];if(L&&!!L.src!==d.open){L.src=d.open;save()}},true);
 /* a section's open state: by itself it opens when something needs attention; opened or closed by hand it stays that way, but a
    closed one opens again if things get worse */
+$('#itin').addEventListener('click',e=>{const w=e.target.closest('[data-wxopen]');if(w)openWx(+w.dataset.wxopen)});
 $('#itin').addEventListener('click',e=>{const m=e.target.closest('details.sec>summary');if(!m)return;const d=m.parentElement,L=S.legs[+d.dataset.leg];if(!L)return;
   (L.sec=L.sec||{})[d.dataset.sec]={o:!d.open,l:+d.dataset.lvl};save()});
 $('#foldbar').addEventListener('click',e=>{const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
@@ -1387,6 +1390,12 @@ function gmapsRow(i,r){const el=$('#gm'+i);if(!el)return;const a=S.stops[i],b=S.
     p?`<small>${v.detour?'Uses your detour':'Uses this route'}. Google shows it as an extra stop; just drive on past.${v.detour?' Check that it avoids the closure.':''}</small>`:''}`}
 /* one line per topic: title, a short summary, and the details inside. lvl: 0 nothing to report, 1 unknown or still loading,
    2 caution, 3 serious. Unknown never reads as clear: the summary says what wasn't checked. */
+const wxIcon=k=>{const c='<path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.2 3.5 3.5 0 0 0 7 18Z"/>',up='<path transform="translate(0 -4)" d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.2 3.5 3.5 0 0 0 7 18Z"/>';
+  const d={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',cloud:c,rain:up+'<path d="M8 17l-1 3M12.5 17l-1 3M17 17l-1 3"/>',snow:up+'<path d="M8 18v.01M12 18v.01M16 18v.01M10 21v.01M14 21v.01" stroke-width="2.6"/>',storm:up+'<path d="M13 14l-2.5 4h3L11 22"/>'}[k]||'<path d="M10 13.5V5a2 2 0 0 1 4 0v8.5a4 4 0 1 1-4 0ZM12 9v8"/>';
+  return `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`};
+/* the weather line on a collapsed leg: opens the leg with its weather section showing */
+function openWx(i){const L=S.legs[i];(L.sec=L.sec||{}).wx={o:true,l:3};setFold(i,false);save();renderFoldBar();const d=$('#body'+i+' [data-sec=wx]');if(!d)return;d.open=true;
+  d.querySelector('summary').focus({preventScroll:true});d.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'})}
 function secHTML(i,x){const u=S.legs[i].sec?.[x.id],open=u?u.o||x.lvl>=2&&x.lvl>u.l:!!x.open||x.lvl>=2&&!x.quiet;
   return `<details class="sec l${x.lvl}" data-leg="${i}" data-sec="${x.id}" data-lvl="${x.lvl}"${open?' open':''}><summary><h3>${x.t}</h3><span class="ss">${x.busy?'<span class="spin" aria-hidden="true"></span>':''}${esc(x.sum)}</span></summary><div class="sb">${x.h}</div></details>`}
 const noH3=h=>h.replace(/^\s*<h3>.*?<\/h3>/,'');
@@ -1424,7 +1433,7 @@ function renderLeg(i){applyFold(i);tripStatSoon();gmapsRow(i,R[i]);const r=R[i],
   h+=`<div class="facts">${S.legs[i].mode==='depart'?'':`<div><span>Depart</span><b title="${esc(fDT(r.start,tzA))}">${fT(r.start,tzA)}</b><span>${fD(r.start,tzA)}</span></div>`}
    <div><span>Drive time</span><b>${dur(r.dur)}</b><span>without stops</span></div><div><span>Distance</span><b>${U.dist(r.dist)}</b><span>by road</span></div>
    <div><span>Arrive</span><b title="${esc(fDT(r.arr,tzB))}">${fT(r.arr,tzB)}</b><span>${fD(r.arr,tzB)} ${fmt(r.arr,tzB,{timeZoneName:'short'}).split(' ').pop()}</span></div></div><!--ADV-->`;
-  const secs=[],past=r.past?'date has passed':'';let top=h;h=`<div class="wx" tabindex="0" role="group" aria-label="Weather along leg ${i+1}, in driving order">`+r.samples.map((p,k)=>{const w=p.w,nm=spotName(p);const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
+  let wxl=null;const secs=[],past=r.past?'date has passed':'';let top=h;h=`<div class="wx" tabindex="0" role="group" aria-label="Weather along leg ${i+1}, in driving order">`+r.samples.map((p,k)=>{const w=p.w,nm=spotName(p);const lbl=k===0?short(a.name):k===r.samples.length-1?short(b.name):(nm||U.dist(p.km)+' in');
     const tz=w?.tz||tzA;const s=Math.max(0,...p.haz.map(x=>x.s));
     if(!w)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fT(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.past?'Already passed':p.nous?'No NWS forecast here (US only)':p.miss?'Forecast didn’t load':'<span class="spin" aria-hidden="true"></span>Loading…'}</div></div>`;
     if(w.out)return `<div class="cell na${p.miss?' err':''}"><div class="t">${fD(p.eta,tz)}</div><div class="p">${esc(lbl)}</div><div class="mute">${p.miss?(p.nost?'No weather station nearby':'Past years didn’t load'):'<span class="spin" aria-hidden="true"></span>Loading outlook…'}</div></div>`;
@@ -1445,6 +1454,8 @@ function renderLeg(i){applyFold(i);tripStatSoon();gmapsRow(i,R[i]);const r=R[i],
     const m={};fc.forEach(p=>m[p.w.code]=(m[p.w.code]||0)+1);const wet=fc.filter(p=>p.w.code>=45).sort((x,y)=>y.w.code-x.w.code)[0],cm=wet?wet.w.code:Object.keys(m).sort((x,y)=>m[y]-m[x])[0],pop=Math.max(0,...fc.map(p=>p.w.pop??0));
     const load=legLoading(r),sum=past||(r.miss?`not available for ${r.miss===r.samples.length?'this leg':r.miss+' of '+r.samples.length+' points'}`:load?'loading…':!W.length?'loading…'
       :fc.length?`${rng}, ${(WMO[cm]||'').toLowerCase()}${wet&&fc.some(p=>p.w.code<45)?' in places':''}${pop>=30?`, up to ${pop}% chance of rain or snow`:''}${fc.length<W.length?'; partly past years’ weather':''}`:`typically ${rng} (past years, not a forecast)`);
+    if(!r.past)wxl={busy:load&&!r.miss,miss:r.miss>0,t:sum.replace(' (past years, not a forecast)',''),lvl,
+      k:cm==null?'':+cm>=95?'storm':/^(56|57|66|67|7\d|85|86)$/.test(cm)?'snow':+cm>=51?'rain':+cm>=2?'cloud':'sun'};
     const hzn=[...new Set(W.flatMap(p=>p.haz.filter(x=>x.s>=2)).sort((x,y)=>y.s-x.s).map(x=>x.t.toLowerCase()))].slice(0,3).join(', ');   // the road section below spells these out, so this one stays closed
     secs.push({id:'wx',t:'Weather along the way',h,sum:!past&&lvl>=2?hzn+'; '+sum:sum,quiet:1,lvl:r.past?1:lvl>=2?lvl:r.miss||load?1:0,open:r.miss>0&&!r.past,busy:load&&!r.past})}
   const rush=rushFlags(r,tzA),hol=holiday(r.start,tzA);
@@ -1500,18 +1511,19 @@ function renderLeg(i){applyFold(i);tripStatSoon();gmapsRow(i,R[i]);const r=R[i],
   const ord=secs.map((x,k)=>({x,k})).sort((p,q)=>(q.x.lvl>=2?q.x.lvl:0)-(p.x.lvl>=2?p.x.lvl:0)||p.k-q.k).map(o=>secHTML(i,o.x)).join('');
   h=top+`<div class="secs">${ord}${agencyHTML(r,legStates,i)}</div>`;
   // collapsed view: only what matters at a glance
-  const temps=r.samples.map(p=>p.w&&!p.w.out?p.w.temp:null).filter(t=>t!=null),chips=[];
-  if(temps.length){const lo=Math.min(...temps),hi=Math.max(...temps);chips.push(`<span class="chip">${U.temp(lo)}${Math.round(lo)!==Math.round(hi)?' to '+U.temp(hi):''}</span>`)}
+  const chips=[];
   hzAll.filter(g=>g.s>=2).forEach(g=>chips.push(`<span class="chip c${g.s}">${esc(g.t)}</span>`));
   const cl=rel.filter(q=>q.iconCategory===8).length,oi=rel.length-cl;if(cl)chips.push(`<span class="chip c3">${cl} road closure${cl>1?'s':''}</span>`);if(oi)chips.push(`<span class="chip c2">${oi} incident${oi>1?'s':''}</span>`);
   {const n=k=>wk.filter(z=>z.kind===k).length,c=n('closed')+n('detour'),l=n('lanes'),w=n('works');if(c)chips.push(`<span class="chip c${wk.some(z=>z.kind==='closed'&&z.on)?3:2}">${c} construction closure${c>1?'s':''}</span>`);if(l)chips.push(`<span class="chip">${l} lane closure${l>1?'s':''}</span>`);if(w)chips.push(`<span class="chip">${w} work zone${w>1?'s':''}</span>`)}
   fireRisk(r,16).slice(0,2).forEach(f=>chips.push(`<span class="chip c${f.off<=8?3:2}">${esc(f.name)} Fire nearby</span>`));
-  if(r.miss)chips.push('<span class="chip">Weather didn’t load</span>');else if(r.hist){const o=legOutlook(r);chips.push(`<span class="chip hchip">${o&&!o.none?'Outlook: '+esc(olShort(o)):'Past years only'}, not a forecast</span>`)}else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
+  if(r.hist&&!r.miss){const o=legOutlook(r);chips.push(`<span class="chip hchip">${o&&!o.none?'Outlook: '+esc(olShort(o)):'Past years only'}, not a forecast</span>`)}else if(r.samples.some(p=>p.w?.out))chips.push('<span class="chip">Partly beyond forecast</span>');
   if(scOn&&SC){const n=scNear(r).length;chips.push(`<span class="chip">${n} Supercharger${n===1?'':'s'}</span>`)}
   const ad=r.adv||{cls:'ok',head:'Good to go'},dup=ad.head===bt||busy&&ad.cls==='na';$('#bdg'+i).classList.toggle('dup',dup);
+  const mf=mini.contains(document.activeElement)&&document.activeElement.matches('.mwx');
   mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
-    ${sevBanner(i,r,tzA,true)}${dup?'':`<div class="madv ${ad.cls}">${legLoading(r)&&ad.cls==='na'?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}${esc(ad.head)}</div>`}${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
+    ${sevBanner(i,r,tzA,true)}${dup?'':`<div class="madv ${ad.cls}">${legLoading(r)&&ad.cls==='na'?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}${esc(ad.head)}</div>`}${wxl?`<button class="mwx" data-wxopen="${i}" aria-label="Weather along leg ${i+1}: ${esc(wxl.t)}. Show details">${wxl.busy?'<span class="spin" aria-hidden="true"></span>':wxIcon(wxl.miss?'':wxl.k)}<span><b>Weather</b> ${esc(wxl.t)}</span><i aria-hidden="true">›</i></button>`:''}${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
   if(us&&!legStates.length)h+='<div class="links"><a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a></div>';
+  if(mf)mini.querySelector('.mwx')?.focus({preventScroll:true});
   const fs=el.contains(document.activeElement)&&document.activeElement.closest('summary')?.parentElement,fk=fs&&(fs.dataset.sec||fs.dataset.src&&'src');   // keyboard users keep their place through a redraw
   el.innerHTML=h;if(fk)el.querySelector(fk==='src'?'[data-src]>summary':`[data-sec=${fk}]>summary`)?.focus({preventScroll:true})}
 /* the vehicle the planner was last used with (saved in this browser): gas or electric, and an EV's range in km */
