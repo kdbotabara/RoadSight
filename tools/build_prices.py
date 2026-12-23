@@ -14,8 +14,8 @@ The typical public fast-charging rate is not published by EIA; FAST below is a p
 Q3 2026 report on Tesla Supercharger prices (non-member average; members paid about $0.40/kWh). Update it
 when a newer report is out.
 
-Run weekly (EIA publishes gasoline prices on Monday afternoons); the GitHub workflow .github/workflows/prices.yml
-does this automatically and commits the file when it changes.
+Nothing runs this automatically: run it (EIA publishes gasoline prices on Monday afternoons) and commit
+prices.json to refresh the estimates.
 """
 import datetime, io, json, sys, urllib.request
 
