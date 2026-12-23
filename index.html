@@ -171,6 +171,8 @@ details pre{white-space:pre-wrap;font:13px/1.45 Overpass,sans-serif;margin:8px 0
 .mute{color:var(--mute);font-size:14px}
 .trip{background:var(--road);color:#f3f1ea;border-radius:10px;padding:14px;margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .pveh .seg button{min-width:96px}
+.gmrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:10px 0}.gmrow[hidden]{display:none}.gmrow small{flex:1 1 220px;color:var(--mute);font-size:13px}
+.gmb{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600}.gmb,.gmb:visited{color:var(--ink)}.gmb svg{color:var(--info)}
 .trip b{display:block;font-size:20px}.trip span{font-size:13px;color:#b9bcc2}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);max-width:520px;width:calc(100% - 32px)}
 #sharedBar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--sign) 22%,var(--paper));border:1px solid var(--sign);border-radius:10px;padding:10px 12px;margin:0 0 12px}
@@ -473,6 +475,7 @@ function legShell(i){const L=S.legs[i],a=S.stops[i],tz=a.tz||C.tz[key(a)];
   const tzl=tz?`Time at ${esc(short(a.name))} (${esc(tz.replace(/_/g,' '))})`:'Local time at departure point';
   return `<div class="leg"><div class="card${L.min?' min':''}" id="leg${i}">
    <div class="lt"><button class="fold" data-fold="${i}" aria-expanded="${!L.min}" aria-controls="full${i}" title="${L.min?'Show details':'Hide details'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr">${L.min?'Show':'Hide'} details for leg ${i+1}</span></button><h2 data-fold="${i}">Leg ${i+1} · ${esc(short(a.name)||'…')} → ${esc(short(S.stops[i+1].name)||'…')}</h2><span id="badge${i}"></span></div>
+   <div class="gmrow" id="gm${i}" hidden></div>
    <div class="mini" id="mini${i}" data-fold="${i}"></div>
    <div class="full" id="full${i}"><div class="timing">
     <div class="seg" role="group" aria-label="Start of leg ${i+1}"><button data-mode="depart" data-leg="${i}" aria-pressed="${L.mode==='depart'}">Depart at</button><button data-mode="continue" data-leg="${i}" aria-pressed="${L.mode==='continue'}" ${i===0?'disabled title="The first leg needs a departure time"':''}>Continue on arrival</button></div>
@@ -1251,7 +1254,15 @@ function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.t
   const on=Date.parse(a.onset||a.effective),end=Date.parse(a.ends||a.expires);if(isFinite(end)&&end<r.start)return;if(isFinite(on)&&on>r.arr)return;seen[a.id]=1;out.push(a)})});
   sevHits(r).forEach(h=>{if(!seen[h.id]){seen[h.id]=1;out.push(h.a)}});
   const rank={Extreme:0,Severe:1,Moderate:2,Minor:3};return out.sort((a,b)=>(rank[a.severity]??4)-(rank[b.severity]??4))}
-function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
+/* the button under a leg's title, there whether the leg is open or collapsed. Google Maps picks its own route between the ends of
+   a leg, so on a detour, safer route or planned route it also gets one point on the chosen road (from the route line, so it's on
+   the right side of a divided highway). Its links can only add that as a stop. */
+function gmapsRow(i,r){const el=$('#gm'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1];el.hidden=!r||!r.coords||a?.lat==null||b?.lat==null;if(el.hidden){el.innerHTML='';return}
+  const v=legVia(i),p=v?r.coords.reduce((m,c)=>{const d=hav(v.lat,v.lon,c[1],c[0]);return d<m.d?{d,c}:m},{d:1e9,c:null}).c:null;
+  const u=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}${p?`&waypoints=${p[1].toFixed(5)}%2C${p[0].toFixed(5)}`:''}&travel_mode=driving`;
+  el.innerHTML=`<a class="btn gmb" href="${u}" target="_blank" rel="noopener" aria-label="Send leg ${i+1} to Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/></svg>Send Leg to Google Maps</a>${
+    p?`<small>${v.detour?'Uses your detour':'Uses this route'}. Google shows it as an extra stop; just drive on past.${v.detour?' Check that it avoids the closure.':''}</small>`:''}`}
+function renderLeg(i){gmapsRow(i,R[i]);const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
   if(!r||a.lat==null||b.lat==null){msg('Choose both ends of this leg to see its forecast.','mute');$('#badge'+i).innerHTML='';return}
   if(r.err){$('#badge'+i).innerHTML=r.err==='wait'?'':'<span class="badge b-na">No route</span>';
     if(r.err==='wait')msg('<span class="spin" aria-hidden="true"></span>Finding the route…','mute');
@@ -1314,10 +1325,6 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
       :`<p class="mute">${done?'No active National Weather Service alerts along this route for your travel window.':'<span class="spin" aria-hidden="true"></span>Checking National Weather Service alerts…'} Alerts are issued only a few days ahead.</p>`}
   const legStates=[...new Set([stateOf(a),...r.samples.map(p=>C.st[p.lat.toFixed(2)+','+p.lon.toFixed(2)]),stateOf(b)].filter(Boolean))];
   h+=workHTML(r,legStates,tzA)+fireHTML(r,tzA)+agencyHTML(r,legStates,i);
-  // Google Maps picks its own route between the ends of a leg. On a detour, safer route or planned route, also give it one point
-  // on the chosen road (from the route line, so it's on the right side of a divided highway). Its links can only add that as a stop.
-  const gv=legVia(i),gp=gv?r.coords.reduce((m,c)=>{const d=hav(gv.lat,gv.lon,c[1],c[0]);return d<m.d?{d,c}:m},{d:1e9,c:null}).c:null;
-  const g=`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}${gp?`&waypoints=${gp[1].toFixed(5)}%2C${gp[0].toFixed(5)}`:''}&travel_mode=driving`;
   const hzAll=grp(r.samples);h=h.replace('<!--ADV-->',adviceHTML(i,r,{hz:hzAll,rel,al,rush,hol,legStates,nm,wk})+detourHTML(i,r));
   // collapsed view: only what matters at a glance
   const temps=r.samples.map(p=>p.w&&!p.w.out?p.w.temp:null).filter(t=>t!=null),chips=[];
@@ -1331,7 +1338,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   const ad=r.adv||{cls:'ok',head:'Good to go'};
   mini.innerHTML=`<div class="mrow"><b>${fT(r.start,tzA)} → ${fT(r.arr,tzB)}</b><span>${fD(r.start,tzA)}${fD(r.start,tzA)!==fD(r.arr,tzB)?' – '+fD(r.arr,tzB):''}</span><span>${dur(r.dur)}</span><span>${U.dist(r.dist)}</span>${S.legs[i].mode==='continue'&&i>0?`<span class="mute">continues on arrival${+S.legs[i].buf?' + '+S.legs[i].buf+' min':''}</span>`:''}${legVia(i)?'<span class="mute">safer route</span>':''}</div>
     ${sevBanner(i,r,tzA,true)}<div class="madv ${ad.cls}">${legLoading(r)&&ad.cls==='na'?'<span class="spin" aria-hidden="true"></span>':'<span class="dot"></span>'}${esc(ad.head)}</div>${chips.length?`<div class="chips">${chips.join('')}</div>`:''}`;
-  h+=`<div class="links"><a href="${g}" target="_blank" rel="noopener">${gp?(gv.detour?'Open this detour in Google Maps':'Open this route in Google Maps'):'Open in Google Maps'}</a>${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>${gp?`<p class="mute">Google Maps shows one extra stop, which steers you onto ${gv.detour?'the detour':'this route'}. Don’t remove it; when you get there, just carry on.${gv.detour?' Before you set off, check that its route stays clear of the closure.':''}</p>`:''}`;
+  h+=`<div class="links">${us&&!legStates.length?'<a href="https://www.fhwa.dot.gov/trafficinfo/" target="_blank" rel="noopener">State road conditions (511)</a>':''}<a href="https://www.windy.com/?${b.lat.toFixed(2)},${b.lon.toFixed(2)},7" target="_blank" rel="noopener">Weather radar</a></div>`;
   el.innerHTML=h}
 /* the vehicle the planner was last used with (saved in this browser): gas or electric, and an EV's range in km */
 const MI=1.609344;let VEH=(v=>({type:v.type==='ev'?'ev':'gas',range:v.range||null}))(store.get('rt.veh',{}));
