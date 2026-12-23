@@ -22,7 +22,7 @@ prices changed. If a download fails or a price looks wrong, it stops and the old
 
     python3 tools/build_prices.py --same prices.json     (exit 0 if only the build date differs from the last commit)
 """
-import datetime, io, json, os, subprocess, sys, urllib.parse, urllib.request
+import datetime, io, json, os, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 FAST = {'rate': 0.57, 'member': 0.40, 'source': 'Paren, Q3 2026 report on Tesla Supercharger prices (non-member average)'}
 GAS = {'regular': 'EPMR', 'midgrade': 'EPMM', 'premium': 'EPMP', 'diesel': 'EPD2D'}
@@ -44,8 +44,13 @@ STATES = {'Alabama': 'AL', 'Alaska': 'AK', 'Arizona': 'AZ', 'Arkansas': 'AR', 'C
 
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'RoadSight price builder'})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:   # say why, without the address (it holds the API key)
+        why = ' '.join(e.read(2000).decode('utf-8', 'replace').split())
+        key = os.environ.get('EIA_API_KEY', '').strip()
+        sys.exit(f"EIA answered HTTP {e.code} for {url.split('?')[0]}: {(why.replace(key, '***') if key else why)[:400]}")
 
 
 def area_of(name):
