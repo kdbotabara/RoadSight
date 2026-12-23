@@ -1352,7 +1352,7 @@ function renderLeg(i){const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops
   el.innerHTML=h}
 /* ---------- trip cost: fuel or charging, by the states each leg drives through ----------
    Fuel: EIA weekly average pump prices (the state where EIA reports one, otherwise its region), from prices.json,
-   which a GitHub workflow refreshes every week (tools/build_prices.py). Charging: a typical fast-charging rate, and for comparison the
+   which a GitHub workflow refreshes every week once it has an EIA key (tools/build_prices.py). Charging: a typical fast-charging rate, and for comparison the
    state's average home electricity price (EIA). The vehicle is a saved setting; the route planner and "Change vehicle" set it. */
 const MI=1.609344,GAL=3.78541,MPG_TYP=25,EFF_TYP=3.5;   // km per mile, litres per gallon, typical car mpg, typical EV miles per kWh
 let VEH={type:'gas',mpg:null,fuel:'regular',range:null,eff:null,gasPrice:null,kwhPrice:null,...store.get('rt.veh',{})};

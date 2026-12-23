@@ -14,14 +14,20 @@ jobs:
   prices:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      EIA_API_KEY: ${{ secrets.EIA_API_KEY }}   # free key; without it the job does nothing
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install xlrd==2.0.1 openpyxl==3.1.5
-      - run: python3 tools/build_prices.py prices.json
+      - name: Check for the EIA key
+        if: env.EIA_API_KEY == ''
+        run: echo "::notice::No EIA_API_KEY secret yet, so prices were not refreshed."
+      - if: env.EIA_API_KEY != ''
+        run: python3 tools/build_prices.py prices.json
       - name: Save and publish if the prices changed
+        if: env.EIA_API_KEY != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

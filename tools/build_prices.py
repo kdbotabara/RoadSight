@@ -10,6 +10,9 @@ Downloads, from the U.S. Energy Information Administration (public, no key neede
   - monthly average residential electricity price by state (cents per kWh), Electric Power Monthly table 5.6.A
     https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_6_a
 
+With EIA_API_KEY set (a free key from https://www.eia.gov/opendata/register.php), the same figures come from
+EIA's API instead. The GitHub workflow needs that: EIA refuses the file downloads from GitHub's servers.
+
 The typical public fast-charging rate is not published by EIA; FAST below is a planning figure from Paren's
 Q3 2026 report on Tesla Supercharger prices (non-member average; members paid about $0.40/kWh). Update it
 when a newer report is out.
@@ -19,7 +22,7 @@ prices changed. If a download fails or a price looks wrong, it stops and the old
 
     python3 tools/build_prices.py --same prices.json     (exit 0 if only the build date differs from the last commit)
 """
-import datetime, io, json, subprocess, sys, urllib.request
+import datetime, io, json, os, subprocess, sys, urllib.parse, urllib.request
 
 FAST = {'rate': 0.57, 'member': 0.40, 'source': 'Paren, Q3 2026 report on Tesla Supercharger prices (non-member average)'}
 GAS = {'regular': 'EPMR', 'midgrade': 'EPMM', 'premium': 'EPMP', 'diesel': 'EPD2D'}
@@ -94,9 +97,47 @@ def electricity():
     return out, us, month
 
 
+DUO = {'NUS': 'US', 'R10': 'P1', 'R1X': 'P1A', 'R1Y': 'P1B', 'R1Z': 'P1C', 'R20': 'P2', 'R30': 'P3', 'R40': 'P4', 'R50': 'P5', 'R5XCA': 'P5X',
+       'SCA': 'CA', 'SCO': 'CO', 'SFL': 'FL', 'SMA': 'MA', 'SMN': 'MN', 'SNY': 'NY', 'SOH': 'OH', 'STX': 'TX', 'SWA': 'WA'}
+
+
+def api(path, params, key):
+    q = urllib.parse.urlencode(params + [('sort[0][column]', 'period'), ('sort[0][direction]', 'desc'), ('length', '5000'), ('api_key', key)])
+    return json.loads(get(f'https://api.eia.gov/v2/{path}/data/?{q}'))['response']['data']
+
+
+def gas_api(key):
+    start = (datetime.date.today() - datetime.timedelta(days=35)).isoformat()
+    rows = api('petroleum/pri/gnd', [('frequency', 'weekly'), ('data[0]', 'value'), ('facets[process][]', 'PTE'), ('start', start)]
+               + [('facets[product][]', c) for c in GAS.values()], key)
+    fuel, out, week = {c: f for f, c in GAS.items()}, {f: {} for f in GAS}, None
+    for r in rows:   # newest first: the first value for each area is the latest
+        f, a = fuel.get(r['product']), DUO.get(r['duoarea'])
+        if f and a and r['value'] is not None and a not in out[f]:
+            out[f][a] = round(float(r['value']), 3)
+            if a == 'US':
+                week = max(week or '', r['period'])
+    return out, datetime.date.fromisoformat(week) if week else None
+
+
+def elec_api(key):
+    start = (datetime.date.today() - datetime.timedelta(days=200)).strftime('%Y-%m')
+    rows = api('electricity/retail-sales', [('frequency', 'monthly'), ('data[0]', 'price'), ('facets[sectorid][]', 'RES'), ('start', start)], key)
+    out, us, month = {}, None, ''
+    for r in rows:
+        if r['price'] is None:
+            continue
+        if r['stateid'] == 'US' and us is None:
+            us, month = round(float(r['price']), 2), datetime.date.fromisoformat(r['period'] + '-01').strftime('%B %Y')
+        elif r['stateid'] in STATES.values():
+            out.setdefault(r['stateid'], round(float(r['price']), 2))
+    return out, us, month
+
+
 def main(dest):
-    gas, week = gas_prices()
-    elec, elec_us, month = electricity()
+    key = os.environ.get('EIA_API_KEY', '').strip()
+    gas, week = gas_api(key) if key else gas_prices()
+    elec, elec_us, month = elec_api(key) if key else electricity()
     for fuel in GAS:
         if 'US' not in gas[fuel]:
             sys.exit(f'no U.S. average for {fuel}; EIA may have changed its sheets')
