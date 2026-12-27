@@ -16,6 +16,7 @@ RoadSight is a road trip risk and hazard checker that runs entirely in your brow
   - sets departure times, moving them when the forecast shows bad weather, and lists the legs that need attention
 - **Address search:** street addresses are looked up in US Census address records and OpenStreetMap (Photon, then Nominatim when the others miss). Census spots are estimates, so they are replaced by the surveyed point from the US DOT [National Address Database](https://www.transportation.gov/gis/national-address-database) where it has one; otherwise the stop is marked as estimated. Any address's pin can be moved by hand (**Move the pin** on the stop, with a satellite view) or corrected by pasting coordinates; Google Maps still gets the address itself. Sending a leg with an estimated end to Google Maps first shows a warning that offers to set the pin. Apartment numbers and a business name in front are ignored; pasted coordinates work too.
 - **Send Leg to Google Maps:** a button on every leg, open or collapsed. On a detour, safer route or planned route, it adds one point on the chosen road to steer Google onto it.
+- **Military base gates:** a leg that ends or starts inside one of 32 listed US bases goes through that area's usual gate, and so does its Google Maps link. The leg names the gate, with its hours, the date they were checked, visitor notes and the base's official page, and lets you pick another gate or turn it off. At other bases it says the main gate isn't known instead of guessing. If the router can't use a gate, the leg falls back to the ordinary route and says so.
 - **Share links:** **Share trip** creates a link holding the whole trip (stops, times and route choices), so it opens on any device without an account.
 - **Trip at a glance:** one line at the top says which legs are good to go and which need a closer look, and names anything that couldn't be checked. Legs start collapsed unless one has a serious problem.
 - **Weather line on collapsed legs:** temperatures and sky, with color-coded words for snow, rain, ice, storms, fog, wind, heat, cold and official alerts. Clicking it opens the leg at its weather.
@@ -71,6 +72,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 | Past years' weather (trips more than 7 days out) | [NOAA NCEI Global Historical Climatology Network – Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) station records, 2016–2025, precomputed into `climate.bin.gz` (about 0.7 MB) by `tools/build_climate.sh` |
 | Wildfires | [NIFC WFIGS current incident locations](https://data-nifc.opendata.arcgis.com/) |
 | Work zones | State feeds listed in the [USDOT WZDx feed registry](https://data.transportation.gov/d/69qe-yiui) that need no key |
+| Military base gates | Hand-checked list from each base's official pages (linked in the leg), in `gates.json`; base outlines and gate positions from [Overture Maps Foundation](https://overturemaps.org/), which uses OpenStreetMap data (ODbL) |
 | Stops & services overlay and planned stops | [Overture Maps Foundation](https://overturemaps.org/) places (CDLA-Permissive-2.0), near major US roads, prebuilt into `stops/` by `tools/build_stops.py` |
 | Traffic incidents (optional) | [TomTom Traffic API](https://developer.tomtom.com/) |
 | Map tiles | Esri World Street Map, with OpenTopoMap and CARTO as fallbacks |
@@ -81,6 +83,7 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 ## Limitations
 
 - The stops & services places are a snapshot (see `stops/index.json` for the date). Run `tools/build_stops.py` every few months to refresh them. Eateries are limited to a few per square kilometer in busy areas, and truck stops are recognized by category and by chain name, so some independents may show as plain gas stations.
+- Military gates are a hand-checked snapshot (see `checked` in `gates.json`), not a live status. Gates close or change hours at any time, so the list needs rechecking every few months. Fort Bragg uses the Canopy Lane gate while the All American gate is closed (since July 2026, for about two years).
 - Work zone coverage depends on the state. Many state feeds need a key or block reading from web pages, so for those states the leg links to the state road report instead (a TomTom key fills most of the gap). Construction schedules change often; check again the day you leave.
 - Drive times assume normal traffic. Live traffic needs the optional TomTom key.
 - Forecast hazards are estimates from model forecasts. Always check official state road reports (linked in each leg) before you set off.
@@ -94,6 +97,8 @@ Optional: add a free [TomTom API key](https://developer.tomtom.com/) under **Tra
 ## Attribution
 
 Places in the stops & services overlay and planned stops: © Overture Maps Foundation (CDLA-Permissive-2.0).
+
+Military base outlines and gate positions (`gates.json`): © OpenStreetMap contributors, Overture Maps Foundation (ODbL).
 
 Weather forecasts and alerts: NOAA National Weather Service. Outlooks: NOAA Climate Prediction Center. Past weather: NOAA National Centers for Environmental Information, Global Historical Climatology Network – Daily (doi:10.7289/V5D21VHZ), via the NOAA Open Data Dissemination program on AWS. NOAA data is public domain; NOAA does not endorse RoadSight.
 

@@ -15,6 +15,7 @@ git show "$br:index.html" \
         -e "s#getJSON(\`stops/#getJSON(\`../stops/#" \
         -e "s#<h1>RoadSight#<h1>RoadSight <small style=\"font-size:.45em;vertical-align:middle;background:\#f47b00;color:\#fff;padding:2px 8px;border-radius:9px\">Preview version: $br</small>#" \
   > preview/index.html
+if git cat-file -e "$br:gates.json" 2>/dev/null; then git show "$br:gates.json" > preview/gates.json; fi   # the preview uses its own copy
 for p in "../climate.bin.gz" "../places.tsv.gz" "../stops/index.json" "../stops/" "Preview version"; do
   grep -q -- "$p" preview/index.html || { echo "preview build: '$p' not found; the app's file paths may have changed" >&2; exit 1; }
 done
