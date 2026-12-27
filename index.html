@@ -93,7 +93,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0;ali
 .ac ul{position:absolute;z-index:1000;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003}
 .ac li{padding:9px 10px;border-radius:6px;cursor:pointer}.ac li small{color:var(--mute)}
 .ac li[aria-selected=true],.ac li:hover{background:var(--chip)}
-.sbtn{display:flex;gap:2px}
+.sbtn{display:flex;gap:2px}#itin:not(.editing) .sbtn,#itin:not(.editing) .leg>.add{display:none}#itin:not(.editing) .leg{padding-bottom:14px}
 .ib{border:0;background:transparent;width:36px;height:44px;border-radius:6px;color:var(--mute);font-size:18px}
 .ib:hover{background:var(--chip);color:var(--ink)}.ib:disabled{opacity:.3;cursor:default}
 .leg{margin:0 0 0 20px;border-left:6px dashed var(--road);padding:12px 0 12px 22px;position:relative}
@@ -271,7 +271,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
   .leaflet-touch .leaflet-bar a{width:36px;height:36px;line-height:36px}
   /* itinerary */
   .stop{grid-template-columns:36px minmax(0,1fr) auto;gap:8px;padding:8px}
-  .stop button{min-width:34px}
+  .stop button{min-width:34px}.foldbar:has(.edb) .mute{display:none}.foldbar .edb{margin-right:auto}
   /* route planner: full screen */
   #planDlg{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;border:0;padding:14px 14px 18px}
   #planDlg .links{position:sticky;bottom:-18px;background:var(--paper);padding:10px 0 4px;margin:0;box-shadow:0 -8px 12px -10px #0003}
@@ -602,8 +602,12 @@ function renderItin(){const n=S.stops.length;let h='';
   const n2=ty&&[...document.querySelectorAll('#itin [data-stop]')].find(x=>x.dataset.sid===ty.id);
   if(n2){n2.value=ty.v;n2.focus({preventScroll:true});n2.setSelectionRange(ty.a,ty.b);const i=+n2.dataset.stop;
     if(ty.v.trim().length>1&&ty.v!==S.stops[i].name){acCur={inp:n2,i};n2.setAttribute('aria-expanded','true');acSearch(ty.v.trim())}}}
-function renderFoldBar(){const n=S.legs.length,m=S.legs.filter((L,i)=>$('#leg'+i)?.classList.contains('min')).length;
-  $('#foldbar').innerHTML=n>1?`<span class="mute">${n} legs${m?` · ${m} collapsed`:''}</span><button class="btn" data-foldall="1" ${m===n?'disabled':''}>Collapse all</button><button class="btn" data-foldall="0" ${m===0?'disabled':''}>Expand all</button>`:''}
+/* the buttons that move, remove and add stops show only while editing, or while the trip still has an empty box. Not saved: a page opens tidy */
+let editStops=false;const stopsBlank=()=>S.stops.some(x=>x.lat==null);
+function renderFoldBar(){$('#itin').classList.toggle('editing',editStops||stopsBlank());
+  const had=document.activeElement?.id==='editStops',eb=stopsBlank()&&!editStops?'':`<button class="btn edb${editStops?' pri':''}" id="editStops" aria-pressed="${editStops}">${editStops?'Done editing':'Edit stops'}</button>`;foldBar(eb);if(had)$('#editStops')?.focus({preventScroll:true})}
+function foldBar(eb){const n=S.legs.length,m=S.legs.filter((L,i)=>$('#leg'+i)?.classList.contains('min')).length;
+  $('#foldbar').innerHTML=eb+(n>1?`<span class="mute">${n} legs${m?` · ${m} collapsed`:''}</span><button class="btn" data-foldall="1" ${m===n?'disabled':''}>Collapse all</button><button class="btn" data-foldall="0" ${m===0?'disabled':''}>Expand all</button>`:'')}
 function setFold(i,min){const L=S.legs[i],c=$('#leg'+i);if(!L||!c)return;L.min=min;c.classList.toggle('min',min);
   const b=c.querySelector('.fold');b.setAttribute('aria-expanded',!min);b.title=min?'Show details':'Hide details';b.querySelector('.sr').textContent=`${min?'Show':'Hide'} details for leg ${i+1}`}
 $('#itin').addEventListener('click',e=>{const f=e.target.closest('[data-fold]'),ctl=e.target.closest('a,input,select,button');if(!f||(ctl&&!ctl.matches('[data-fold]')))return;const i=+f.dataset.fold;
@@ -614,7 +618,7 @@ $('#itin').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matc
 $('#itin').addEventListener('click',e=>{const w=e.target.closest('[data-wxopen]');if(w)openWx(+w.dataset.wxopen)});
 $('#itin').addEventListener('click',e=>{const m=e.target.closest('details.sec>summary');if(!m)return;const d=m.parentElement,L=S.legs[+d.dataset.leg];if(!L)return;
   (L.sec=L.sec||{})[d.dataset.sec]={o:!d.open,l:+d.dataset.lvl};save()});
-$('#foldbar').addEventListener('click',e=>{const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
+$('#foldbar').addEventListener('click',e=>{if(e.target.closest('#editStops')){editStops=!editStops;renderFoldBar();return}const b=e.target.closest('[data-foldall]');if(!b)return;const m=b.dataset.foldall==='1';S.legs.forEach((_,i)=>setFold(i,m));save();renderFoldBar()});
 
 /* autocomplete */
 let acList=[],acSel=-1,acCur=null;
