@@ -196,6 +196,8 @@ details pre{white-space:pre-wrap;font:13px/1.45 Overpass,sans-serif;margin:8px 0
 .trip{background:var(--road);color:#f3f1ea;border-radius:10px;padding:14px;margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .pveh .seg button{min-width:96px}
 .gmrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:10px 0}.gmrow[hidden]{display:none}.gmrow small{flex:1 1 220px;color:var(--mute);font-size:13px}
+.gates{margin:0 0 10px;font-size:14px;display:grid;gap:6px}.gates[hidden]{display:none}.gates p{margin:0}.gates details{border:1px solid var(--line);border-radius:8px}.gates summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:7px 10px;min-height:24px;list-style:none}.gates summary::-webkit-details-marker{display:none}.gates summary svg,.gates>p svg{flex:none;color:var(--mute)}.gates summary i{margin-left:auto;font-style:normal;color:var(--mute);transition:transform .15s}.gates details[open] summary i{transform:rotate(90deg)}.gates>p{display:flex;gap:8px;padding:2px 0;color:var(--mute)}.gates .gb{padding:0 10px 10px;display:grid;gap:8px}.gates select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:7px 8px;max-width:100%;display:block;margin-top:4px;min-height:36px}
+.mkg{width:22px;height:22px;border-radius:6px;background:#1d4f91;color:#fff;border:2px solid #fff;display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.4);box-sizing:border-box}
 .gmb{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600}.gmb,.gmb:visited{color:var(--ink)}.gmb svg{color:var(--info)}
 .trip b{display:block;font-size:20px}.trip span{font-size:13px;color:#b9bcc2}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);max-width:520px;width:calc(100% - 32px)}
@@ -288,7 +290,7 @@ dialog input{width:100%;font-size:16px;padding:9px;border:1px solid var(--line);
 </head>
 <body>
 <header>
-  <div><h1>RoadSight <small style="font-size:.45em;vertical-align:middle;background:#f47b00;color:#fff;padding:2px 8px;border-radius:9px">Preview version: main</small></h1><p>See the weather, hazards and alerts ahead on every leg of your drive</p></div>
+  <div><h1>RoadSight <small style="font-size:.45em;vertical-align:middle;background:#f47b00;color:#fff;padding:2px 8px;border-radius:9px">Preview version: main-gates</small></h1><p>See the weather, hazards and alerts ahead on every leg of your drive</p></div>
   <div class="hctl">
     <div class="seg" id="units" role="group" aria-label="Units"><button data-u="imperial">°F · mi</button><button data-u="metric">°C · km</button></div>
     <button class="btn" id="keyBtn">Traffic data</button>
@@ -584,7 +586,7 @@ function legShell(i){const L={...S.legs[i],min:isMin(i)},a=S.stops[i],tz=a.tz||C
   const tzl=tz?`Time at ${esc(short(a.name))} (${esc(tz.replace(/_/g,' '))})`:'Local time at departure point';
   return `<div class="leg"><div class="card${L.min?' min':''}" id="leg${i}">
    <div class="lt"><button class="fold" data-fold="${i}" aria-expanded="${!L.min}" aria-controls="full${i}" title="${L.min?'Show details':'Hide details'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr">${L.min?'Show':'Hide'} details for leg ${i+1}</span></button><h2 data-fold="${i}">Leg ${i+1} · ${esc(short(a.name)||'…')} → ${esc(short(S.stops[i+1].name)||'…')}</h2><span id="badge${i}"></span></div>
-   <div class="gmrow" id="gm${i}" hidden></div>
+   <div class="gmrow" id="gm${i}" hidden></div><div class="gates" id="gt${i}" hidden></div>
    <div class="mini" id="mini${i}" data-fold="${i}"></div>
    <div class="full" id="full${i}"><div class="timing">
     <div class="seg" role="group" aria-label="Start of leg ${i+1}"><button data-mode="depart" data-leg="${i}" aria-pressed="${L.mode==='depart'}">Depart at</button><button data-mode="continue" data-leg="${i}" aria-pressed="${L.mode==='continue'}" ${i===0?'disabled title="The first leg needs a departure time"':''}>Continue on arrival</button></div>
@@ -692,16 +694,20 @@ function expireLive(){const n=Date.now(),wipe=o=>Object.keys(o).forEach(k=>delet
   if(n-LIVE.slow>LIVE_SLOW){wipe(C.fire);wipe(C.wz);wipe(WZF);wipe(ALT);wipe(DET);LIVE.slow=n}}
 function refreshLive(ms){if(document.hidden||!navigator.onLine||!liveStale(ms)||LOADING.size||document.querySelector('dialog[open]')||document.activeElement?.closest?.('#itin input'))return;plan()}
 setInterval(()=>refreshLive(18e5),6e4);document.addEventListener('visibilitychange',()=>setTimeout(()=>refreshLive(LIVE_FAST),900));
+const noRoad=e=>e.status===400||/No drivable/.test(e.message),isUSany=L=>L.some(isUS);
 async function plan(){const seq=++planSeq;LOADING.clear();renderLoading();expireLive();const st=S.stops;const ready=st.filter(s=>s.lat!=null);
   drawMap();if(ready.length<2){status('Pick an origin and a destination to start.');return}
   try{
-    status('Finding time zones…',true);
+    const gl=isUSany(ready)?loadGates():null;status('Finding time zones…',true);
     const need=st.filter(s=>s.lat!=null&&!s.tz);
     if(need.length){await pool(need,3,async s=>{const g=await nwsPoint(s.lat,s.lon);s.tz=g?.tz||guessTz(s.lon);C.tz[key(s)]=s.tz});save()}
-    if(seq!==planSeq)return;
+    await gl;if(seq!==planSeq)return;
     status('Routing…',true);loadSet('route','route');
-    await pool(S.legs.map((_,i)=>i),3,async i=>{const a=st[i],b=st[i+1];if(a.lat==null||b.lat==null)return;const v=legVia(i),k=routeKey(a,b,v);if(C.route[k])return;
-      try{C.route[k]=(await osrm(v?[a,v,b]:[a,b])).routes[0];delete RERR[k]}catch(e){RERR[k]=e.status===400||/No drivable/.test(e.message)?'none':'down'}}).catch(()=>{});
+    await pool(S.legs.map((_,i)=>i),3,async i=>{const a=st[i],b=st[i+1];if(a.lat==null||b.lat==null)return;const v=legVia(i),k=legKey(i);if(C.route[k])return;
+      const gated=legMid(i).length>0;
+      try{let j=null;delete GFAIL[k];try{j=await legRoute(i,v)}catch(e){if(!gated||!noRoad(e))throw e}
+        if(!j||j.off){GFAIL[k]=true;j=await legRoute(i,v)}   // no way through the gate: the ordinary route is better than none
+        C.route[k]=j.routes[0];delete RERR[k]}catch(e){RERR[k]=noRoad(e)?'none':'down'}}).catch(()=>{});
     if(seq!==planSeq)return;loadSet('route',null);
     compute();renderItin();drawMap();
     // everything that doesn't need the forecast starts now, alongside it, and shows as soon as it arrives
@@ -859,7 +865,39 @@ function legChances(sm){const ps=sm.filter(p=>p.w?.clim);if(!ps.length)return nu
 const climNeeded=()=>!CLIM&&!CLIMERR?R.flatMap(r=>r&&r.samples?r.samples:[]).filter(p=>p.w?.out):[];
 async function fetchClim(){await Promise.all([loadClimate().then(()=>{CLIMERR=null},e=>{CLIMERR='the historical weather file could not be loaded ('+e.message+')'}),fetchOutlook()])}
 const viaKey=v=>v?v.lat.toFixed(4)+','+v.lon.toFixed(4):'';
-const routeKey=(a,b,v)=>key(a)+'>'+(v?viaKey(v)+'>':'')+key(b);
+const routeKey=(a,b,mid)=>[key(a),...mid.map(viaKey),key(b)].join('>');
+/* ---------- military bases: go in and out through the usual main gate ----------
+   gates.json holds a hand-checked list (area outline, gates, hours, official page, date checked) and rough outlines of other
+   US bases, whose main gate isn't known. A gate has two points, the lanes going in and the lanes going out. A stop keeps the
+   gate picked by hand as "area|gate name", or "area|off". */
+let GATES=null,gatesP=null;const GFAIL={},areaC={};  // GFAIL: legs whose gate the router couldn't use
+const loadGates=()=>gatesP||(gatesP=getJSON('gates.json',{},8000).then(j=>{if(j?.v===1)GATES=j}).catch(()=>{gatesP=null}));
+function inRings(P,lo,la){let k=false;for(const r of P){for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const y=r[i+1],z=r[j+1];if((y>la)!==(z>la)&&lo<(r[j]-r[i])*(la-y)/(z-y)+r[i])k=!k}}return k}
+function areaOf(s){if(!GATES||s?.lat==null)return null;const k=key(s);if(k in areaC)return areaC[k];
+  const A=GATES.areas.find(x=>hav(s.lat,s.lon,x.g[0].i[0],x.g[0].i[1])<=x.r*1.1&&inRings(x.p,s.lon,s.lat));if(A)return areaC[k]=A;
+  const n=GATES.other.findIndex(x=>inRings(x[2],s.lon,s.lat)),o=GATES.other[n];return areaC[k]=o?{id:'o'+n,b:o[1]||'o'+n,n:o[0]}:null}
+/* the gates of leg i: {out,in}, each {a: area, g: gate or null when switched off or not known}. None for a drive within one base */
+function legGates(i){const a=S.stops[i],b=S.stops[i+1],A=areaOf(a),B=areaOf(b);if(!b||A&&B&&A.b===B.b)return{};
+  const f=(s,x)=>x?{s,a:x,g:!x.g||s.gate===x.id+'|off'?null:x.g.find(q=>x.id+'|'+q.n===s.gate)||x.g[0]}:null;return{out:f(a,A),in:f(b,B)}}
+const gatePt=(q,k)=>q&&q.g?[{lat:q.g[k][0],lon:q.g[k][1],gate:q.g}]:[];
+function legMid(i,v){const G=legGates(i),o=gatePt(G.out,'o'),n=gatePt(G.in,'i');return[...o,...(v?[v]:[]),...n]}
+const legKey=i=>routeKey(S.stops[i],S.stops[i+1],legMid(i,legVia(i)));
+/* route leg i, optionally through point v, and through its gates unless the router couldn't use them; w: where v landed on a road */
+async function legRoute(i,v,alts){const a=S.stops[i],b=S.stops[i+1],mid=GFAIL[legKey(i)]?(v?[v]:[]):legMid(i,v),j=await osrm([a,...mid,b],alts&&!mid.length);const w=v&&j.waypoints[1+mid.indexOf(v)]?.location;
+  return{...j,w:w?{lat:w[1],lon:w[0]}:v,off:mid.some((m,k)=>{const l=m.gate&&j.waypoints[k+1]?.location;return l&&hav(m.lat,m.lon,l[1],l[0])>.15})}}
+const GATE_SVG='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 21V9M5 12h16M9 12v3M14 12v3M19 12v3M3 21h5M5 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg>';
+const gateOpen=new Set();let gateFoc=null;
+function gateRow(i,r){const el=$('#gt'+i);if(!el)return;const G=r&&r.coords?legGates(i):{},fail=GFAIL[r?.rk],when=GATES?fmt(Date.parse(GATES.checked+'T12:00:00Z'),'UTC',{month:'short',day:'numeric',year:'numeric'}):'';
+  const row=(q,way)=>{if(!q)return'';const n=esc(q.a.n),nm=esc(short(q.s.name).split(',')[0]);
+    if(!q.a.g)return `<p>${GATE_SVG}<span>${q.s.name.startsWith(q.a.n)?'':`${nm} looks to be inside <b>${n}</b>. `}RoadSight doesn’t know ${way==='in'?'the main gate':'which gate to use'} ${q.s.name.startsWith(q.a.n)?`at <b>${n}</b>`:'there'}, so check the way ${way} before you go.</span></p>`;
+    const id=q.s.id+way,g=q.g,t=!g?`Not using a gate for ${n}`:fail?`The route couldn’t go through the ${esc(g.n)}`:`${way==='in'?'Enters':'Leaves'} ${n} through the <b>${esc(g.n)}</b>`;
+    return `<details data-gateid="${esc(id)}"${gateOpen.has(id)?' open':''}><summary>${GATE_SVG}<span>${t}${g&&!fail?'. Check hours before you go':''}</span><i aria-hidden="true">›</i></summary><div class="gb">${fail&&g?'<p>This leg uses the ordinary route instead, which may use a different gate.</p>':''}${
+      g?`<p>${g.h==='Hours not checked'?'RoadSight hasn’t checked this gate’s hours.':`${esc(g.h)}, as of ${when}.`}${g.w?' '+esc(g.w):''}</p>`:''}
+      <p class="mute">${g?`This is the ${g!==q.a.g[0]?'gate you picked':esc(q.a.t)}, not a live status: gates`:'The route may use any gate, even a closed one. Gates'} can close or change hours at any time. Without a military ID, you may have to stop at the visitor center first. <a href="${esc(q.a.u)}" target="_blank" rel="noopener">Official page for ${n}</a></p>
+      <label>Gate for ${nm}<select data-gate="${esc(q.s.id)}" data-area="${esc(q.a.id)}" data-w="${way}">${q.a.g.map((x,k)=>`<option value="${esc(x.n)}"${x===g?' selected':''}>${esc(x.n)}${k?'':` – ${esc(q.a.t)}`}</option>`).join('')}<option value="off"${g?'':' selected'}>Don’t route through a gate</option></select></label></div></details>`};
+  const h=row(G.out,'out')+row(G.in,'in');el.hidden=!h;if(el._h!==h){const f=el.contains(document.activeElement)?document.activeElement:null,fs=f&&{w:f.dataset.w||f.closest('details')?.dataset.gateid,sel:!!f.dataset.gate};
+    el._h=h;el.innerHTML=h;if(fs)(fs.sel?el.querySelector(`select[data-w="${fs.w}"]`):el.querySelector(`details[data-gateid="${CSS.escape(fs.w)}"] summary`))?.focus({preventScroll:true})}
+  if(gateFoc&&gateFoc.i===i&&document.activeElement===document.body)el.querySelector(`select[data-w="${gateFoc.w}"]`)?.focus({preventScroll:true})}   // the panel was redrawn after a pick
 function legVia(i){const L=S.legs[i],a=S.stops[i],b=S.stops[i+1];return L&&L.via&&b&&L.via.for===key(a)+'>'+key(b)?L.via:null}
 function parseRoute(rt){const legs=rt.legs||[];let segs=legs.flatMap(l=>l.annotation?.duration||[]);if(segs.length!==rt.geometry.coordinates.length-1)segs=null;
   return{dist:rt.distance,dur:rt.duration,coords:rt.geometry.coordinates,segs,steps:legs.flatMap(l=>(l.steps||[]).map(x=>({ref:x.ref||'',name:x.name||'',dist:x.distance,dur:x.duration,coords:x.geometry?.coordinates||[]})))}}
@@ -901,11 +939,11 @@ async function findDetours(i){const r=R[i];if(!r||!r.coords||legVia(i))return;co
   DET[key]={busy:true};renderLeg(i);
   const a=S.stops[i],b=S.stops[i+1],main=C.route[r.rk],cands=[];
   const blocked=rt=>cls.some(c=>closedPts(c).some(([x,y])=>segNear(rt.coords,x,y,.15)));
-  try{const j=await osrm([a,b],true);j.routes.forEach(rt=>{const v=farthest(rt.coords,main.coords);if(v)cands.push({rt,via:v})})}catch{}
+  try{const j=await legRoute(i,null,true);j.routes.forEach(rt=>{const v=farthest(rt.coords,main.coords);if(v)cands.push({rt,via:v})})}catch{}
   for(const c of cls.slice(0,2)){const k=nearOnRoute(main,c.lat,c.lon).k,co=main.coords,p1=co[Math.max(0,k-30)],p2=co[Math.min(co.length-1,k+30)],kx=Math.cos(c.lat*Math.PI/180);
     let dx=(p2[0]-p1[0])*kx,dy=p2[1]-p1[1];const n=Math.hypot(dx,dy)||1;dx/=n;dy/=n;
     for(const D of [4,12,35])for(const side of [1,-1]){const off=D/111,v={lat:c.lat+side*dx*off,lon:c.lon-side*dy*off/kx};
-      try{await sleep(300);const j=await osrm([a,v,b]);const w=j.waypoints[1]?.location;cands.push({rt:j.routes[0],via:w?{lat:w[1],lon:w[0]}:v})}catch{}}}
+      try{await sleep(300);const j=await legRoute(i,v);cands.push({rt:j.routes[0],via:j.w})}catch{}}}
   const keep=[];cands.sort((x,y)=>x.rt.dur-y.rt.dur).forEach(c=>{const rt=c.rt;if(blocked(rt))return;if(rt.dur>main.dur+Math.max(2*3600,main.dur*.5))return;
     if(keep.some(k=>Math.abs(k.rt.dist-rt.dist)<rt.dist*.01&&Math.abs(k.rt.dur-rt.dur)<300))return;keep.push(c)});
   DET[key]={routes:keep.slice(0,2).map((c,n,A)=>({via:c.via,label:viaLabel(c.rt,main)+(n&&viaLabel(A[0].rt,main)===viaLabel(c.rt,main)?' (longer option)':''),dur:c.rt.dur,dist:c.rt.dist,coords:c.rt.coords})),closures:cls.map(c=>c.label)};
@@ -946,13 +984,13 @@ async function searchAlts(i,r,base){const a=S.stops[i],b=S.stops[i+1],main=C.rou
   if(legVia(i))return out;
   // 2) other roads
   const cands=[];
-  try{const j=await osrm([a,b],true);j.routes.slice(1).forEach(rt=>{const v=farthest(rt.coords,main.coords);if(v)cands.push({rt,via:v})})}catch{}
+  try{const j=await legRoute(i,null,true);j.routes.slice(1).forEach(rt=>{const v=farthest(rt.coords,main.coords);if(v)cands.push({rt,via:v})})}catch{}
   const hz=r.samples.filter(p=>badHaz(p)>=2);
   if(hz.length){const f=hz[0],l=hz[hz.length-1],mid=r.coords[Math.round((f.idx+l.idx)/2)],kx=Math.cos(mid[1]*Math.PI/180);
     const D=Math.min(160,Math.max(40,(l.km-f.km)/1000*.6));
     const p1=r.coords[Math.max(0,f.idx-5)],p2=r.coords[Math.min(r.coords.length-1,l.idx+5)];let dx=(p2[0]-p1[0])*kx,dy=p2[1]-p1[1];const n=Math.hypot(dx,dy)||1;dx/=n;dy/=n;
     for(const m of [1,2])for(const side of [1,-1]){const off=D*m/111,v={lat:mid[1]+side*dx*off,lon:mid[0]-side*dy*off/kx};
-      try{await sleep(350);const j=await osrm([a,v,b]);const w=j.waypoints[1]?.location;cands.push({rt:j.routes[0],via:w?{lat:w[1],lon:w[0]}:v})}catch{}}}
+      try{await sleep(350);const j=await legRoute(i,v);cands.push({rt:j.routes[0],via:j.w})}catch{}}}
   const keep=[];for(const c of cands){const rt=c.rt;if(rt.dur>main.dur*1.6+1800||rt.dur>main.dur+4*3600)continue;
     if(Math.abs(rt.dist-main.dist)<main.dist*.01&&Math.abs(rt.dur-main.dur)<120)continue;
     if(keep.some(k=>Math.abs(k.rt.dist-rt.dist)<rt.dist*.02&&Math.abs(k.rt.dur-rt.dur)<rt.dur*.02))continue;keep.push(c)}
@@ -1282,7 +1320,7 @@ function workHTML(r,legStates,tzA){if(!r.samples.some(isUS))return'';const W=C.w
 
 /* compute timing + samples + hazards */
 function compute(){let prevArr=NaN;R=S.legs.map((L,i)=>{const a=S.stops[i],b=S.stops[i+1];
-  const rk=routeKey(a,b,legVia(i)),rt=a.lat!=null&&b.lat!=null?C.route[rk]:null;
+  const rk=a.lat!=null&&b.lat!=null?legKey(i):'',rt=a.lat!=null&&b.lat!=null?C.route[rk]:null;
   let start=L.mode==='continue'&&i>0?prevArr+(+L.buf||0)*60000:zonedToUtc(L.dt,a.tz);
   const gap=L.mode==='depart'&&i>0&&isFinite(prevArr)?start-prevArr:null;
   if(!rt){prevArr=NaN;return a.lat!=null&&b.lat!=null?{err:RERR[rk]||'wait',start}:null}
@@ -1389,13 +1427,15 @@ function legAlerts(r){const seen={},out=[];r.samples.forEach(p=>{const k=p.lat.t
    a leg, so on a detour, safer route or planned route it also gets one point on the chosen road (from the route line, so it's on
    the right side of a divided highway). Its links can only add that as a stop. */
 function gmapsRow(i,r){const el=$('#gm'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1];el.hidden=!r||!r.coords||a?.lat==null||b?.lat==null;if(el.hidden){el.innerHTML='';return}
-  const v=legVia(i),p=v?r.coords.reduce((m,c)=>{const d=hav(v.lat,v.lon,c[1],c[0]);return d<m.d?{d,c}:m},{d:1e9,c:null}).c:null;
+  const v=legVia(i),gs=GFAIL[r.rk]?[]:legMid(i),p=v||gs.length;
+  // a gate goes as its own point; a detour or safer route as the nearest point on the route line
+  const wp=(gs.length?legMid(i,v):v?[v]:[]).map(m=>m.gate?[m.lon,m.lat]:r.coords.reduce((n,c)=>{const d=hav(m.lat,m.lon,c[1],c[0]);return d<n.d?{d,c}:n},{d:1e9,c:null}).c).filter(Boolean);
   // a street address goes as text: Google knows the building, while the app's own spot may be an estimate that Google would
   // name after whatever house is nearest. That holds for a pin moved by hand too
   const at=x=>encodeURIComponent(x.addr||(/^\d+\S*\s+[^,]+,.+,/.test(x.name)?x.name:'')||x.lat+','+x.lon);
-  const u=`https://www.google.com/maps/dir/?api=1&origin=${at(a)}&destination=${at(b)}${p?`&waypoints=${p[1].toFixed(5)}%2C${p[0].toFixed(5)}`:''}&travel_mode=driving`;
+  const u=`https://www.google.com/maps/dir/?api=1&origin=${at(a)}&destination=${at(b)}${wp.length?`&waypoints=${wp.map(c=>c[1].toFixed(5)+'%2C'+c[0].toFixed(5)).join('%7C')}`:''}&travel_mode=driving`;
   el.innerHTML=`<a class="btn gmb" data-gm="${i}" href="${u}" target="_blank" rel="noopener" aria-label="Send leg ${i+1} to Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/></svg>Send Leg to Google Maps</a>${
-    p?`<small>${v.detour?'Uses your detour':'Uses this route'}. Google shows it as an extra stop; just drive on past.${v.detour?' Check that it avoids the closure.':''}</small>`:''}`}
+    p?`<small>${[v&&(v.detour?'Uses your detour':'Uses this route'),gs.length&&`${v?'and goes':'Goes'} through the ${esc(gs.map(x=>x.gate.n).join(' and the '))}`].filter(Boolean).join(' ')}. Google shows ${wp.length>1?'these as extra stops':'it as an extra stop'}; just ${gs.length?'keep going':'drive on past'}.${v?.detour?' Check that it avoids the closure.':''}</small>`:''}`}
 /* one line per topic: title, a short summary, and the details inside. lvl: 0 nothing to report, 1 unknown or still loading,
    2 caution, 3 serious. Unknown never reads as clear: the summary says what wasn't checked. */
 const wxIcon=k=>{const c='<path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.2 3.5 3.5 0 0 0 7 18Z"/>',up='<path transform="translate(0 -4)" d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.2 3.5 3.5 0 0 0 7 18Z"/>';
@@ -1428,7 +1468,7 @@ function tripStat(){const el=$('#tripstat');if(!el)return;const L=R.map((r,i)=>r
   const list=allPast?[]:[...bad,...warn,...unk];el.className='tripstat '+(bad.length?'bad':warn.length?'warn':busy.length||unk.length?'na':'ok');
   const out=`<p>${h}</p>${list.length?`<ul>${list.map(li).join('')}</ul>`:''}${note?`<p class="mute">${note}</p>`:''}${allPast?'<p class="mute"><button class="btn pri" data-shift="1">Move trip to tomorrow</button></p>':unk.some(x=>alertsFailed(x.r)||x.r.miss&&!missFixed(x.r))?'<p class="mute"><button class="btn" data-retry="1">Try again</button></p>':''}`;if(el._h!==out||!el.innerHTML){el._h=out;el.innerHTML=out}el.hidden=false}   // unchanged text isn't read out again
 function goLeg(i){setFold(i,false);save();renderFoldBar();$('#leg'+i).scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}
-function renderLeg(i){applyFold(i);tripStatSoon();gmapsRow(i,R[i]);const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
+function renderLeg(i){applyFold(i);tripStatSoon();gmapsRow(i,R[i]);gateRow(i,R[i]);const r=R[i],el=$('#body'+i);if(!el)return;const a=S.stops[i],b=S.stops[i+1],mini=$('#mini'+i),msg=(t,c)=>{el.innerHTML=`<p class="${c}">${t}</p>`;mini.innerHTML=`<p class="${c}">${t}</p>`};
   if(!r||a.lat==null||b.lat==null){msg('Choose both ends of this leg to see its forecast.','mute');$('#badge'+i).innerHTML='';return}
   if(r.err){$('#badge'+i).innerHTML=r.err==='wait'?'':'<span class="badge b-na">No route</span>';
     if(r.err==='wait')msg('<span class="spin" aria-hidden="true"></span>Finding the route…','mute');
@@ -1588,11 +1628,16 @@ function drawMap(){fitMapHeight();if(!window.L){$('#mapnote').textContent='Map u
     legIncidents(r).forEach(x=>{if(!x._c||ttWork(x))return;const k=INC_ICON(x.iconCategory);
       L.marker([x._c[1],x._c[0]],{icon:L.divIcon({className:'',html:`<div class="inc ${k}${incSev(x)>=3?' pulse':''}">${INC_SVG[k]}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
        .bindTooltip(`${esc(CAT[x.iconCategory]||'Incident')}${x.roadNumbers?.length?' on '+esc(x.roadNumbers.join(', ')):''}: ${esc(x.events?.map(e=>e.description).join('; ')||'')}`).addTo(wzLayer)})});
+  R.forEach((r,i)=>{if(r&&r.coords&&!GFAIL[r.rk])legMid(i).forEach(m=>L.marker([m.lat,m.lon],{title:`${m.gate.n} (leg ${i+1})`,zIndexOffset:400,icon:L.divIcon({className:'',html:`<div class="mkg">${GATE_SVG}</div>`,iconSize:[22,22],iconAnchor:[11,11]})}).addTo(layer))});
   const n=S.stops.length;S.stops.forEach((s,i)=>{if(s.lat==null)return;b.push([s.lat,s.lon]);if(pinEd&&pinEd.id===s.id)return;
     L.marker([s.lat,s.lon],{title:`${short(s.name)}: show in the trip panel`,icon:L.divIcon({className:'',html:`<div class="mk">${i===0?'A':i===n-1?'B':i}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip(esc(short(s.name))).on('click',()=>goToStop(i)).addTo(layer)});
   const sig=S.stops.map(key).join('|')+R.map(r=>r&&r.rk?1:0).join('');if(pinEd&&!S.stops.some(s=>s.id===pinEd.id&&key(s)===pinEd.at))pinEnd();
   if(b.length&&sig!==fitSig&&!pinEd&&fitSkip!==S.stops.map(key).join('|')){fitSig=sig;map.fitBounds(b,{padding:[30,30],maxZoom:11})}
   drawWzClusters();drawDays();setTimeout(()=>map.invalidateSize(),50);buildFx();drawSC();drawSev();if(svcOn)svcSched();else drawSvc()}
+$('#itin').addEventListener('change',e=>{const d=e.target.dataset;if(!d.gate)return;const s=S.stops.find(x=>x.id===d.gate);if(!s)return;const i=+e.target.closest('.card').id.slice(3);
+  s.gate=d.area+'|'+e.target.value;gateFoc={i,w:d.w};altShow=null;save();plan()});
+$('#itin').addEventListener('toggle',e=>{const id=e.target.dataset?.gateid;if(id)gateOpen[e.target.open?'add':'delete'](id)},true);
+document.addEventListener('pointerdown',()=>{gateFoc=null},true);document.addEventListener('keydown',e=>{if(e.key==='Tab')gateFoc=null},true);
 /* moving a stop's pin by hand: its own step with Save and Cancel, so a pin never moves by accident while panning the map.
    Drag it, tap the map, or use the arrow keys; satellite pictures help to recognise the building */
 let pinEd=null,fitSkip='',pinSat=null;
@@ -2118,14 +2163,14 @@ const b64u={enc:b=>{let s='';new Uint8Array(b).forEach(c=>s+=String.fromCharCode
 async function zip(str,mode){const cs=mode==='d'?new DecompressionStream('deflate-raw'):new CompressionStream('deflate-raw');
   const out=new Blob([mode==='d'?str:new TextEncoder().encode(str)]).stream().pipeThrough(cs);return new Uint8Array(await new Response(out).arrayBuffer())}
 const r5=x=>Math.round(x*1e5)/1e5;
-async function tripToken(){const t={v:1,s:S.stops.map(x=>[x.name||'',x.lat!=null?r5(x.lat):null,x.lon!=null?r5(x.lon):null,x.cc||'',x.tz||'',...(x.addr||x.approx||x.set?[x.addr||'',x.approx?1:x.set?2:0]:[])]),
+async function tripToken(){const t={v:1,s:S.stops.map(x=>[x.name||'',x.lat!=null?r5(x.lat):null,x.lon!=null?r5(x.lon):null,x.cc||'',x.tz||'',...(x.addr||x.approx||x.set||x.gate?[x.addr||'',x.approx?1:x.set?2:0]:[]),...(x.gate?[x.gate]:[])]),
     l:S.legs.map(L=>[L.mode==='continue'?1:0,L.dt||'',+L.buf||0,L.via?[r5(L.via.lat),r5(L.via.lon),L.via.label||'',...(L.via.detour?[(L.via.avoid||[]).filter(a=>a&&typeof a==='object').map(a=>[a.label||'',a.lat,a.lon,(a.desc||'').slice(0,140),a.src||''])]:[])]:0])};
   const j=JSON.stringify(t);
   if(window.CompressionStream){try{return 'z'+b64u.enc(await zip(j))}catch{}}
   return 'j'+b64u.enc(new TextEncoder().encode(j))}
 async function tokenToTrip(tok){const raw=tok[0]==='z'?new TextDecoder().decode(await zip(b64u.dec(tok.slice(1)),'d')):new TextDecoder().decode(b64u.dec(tok.slice(1)));
   const t=JSON.parse(raw);if(t.v!==1||!Array.isArray(t.s)||t.s.length<2||!Array.isArray(t.l)||t.l.length!==t.s.length-1)throw new Error('bad');
-  const stops=t.s.map(([n,la,lo,cc,tz,ad,ap])=>({id:uid(),name:String(n||''),addr:String(ad||'').slice(0,200),approx:ap===1,set:ap===2,...(typeof la==='number'&&typeof lo==='number'&&Math.abs(la)<=90&&Math.abs(lo)<=180?{lat:la,lon:lo}:{}),cc:String(cc||''),tz:tz&&/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz)?tz:null}));
+  const stops=t.s.map(([n,la,lo,cc,tz,ad,ap,gt])=>({...(typeof gt==='string'&&gt.length<90?{gate:gt}:{}),id:uid(),name:String(n||''),addr:String(ad||'').slice(0,200),approx:ap===1,set:ap===2,...(typeof la==='number'&&typeof lo==='number'&&Math.abs(la)<=90&&Math.abs(lo)<=180?{lat:la,lon:lo}:{}),cc:String(cc||''),tz:tz&&/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz)?tz:null}));
   const legs=t.l.map(([m,dt,buf,via],k)=>{const L={mode:m===1&&k>0?'continue':'depart',dt:/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(dt)?dt:'',buf:Math.max(0,Math.min(1440,+buf||0))};
     if(Array.isArray(via)&&typeof via[0]==='number'&&typeof via[1]==='number')L.via={lat:via[0],lon:via[1],label:String(via[2]||''),for:key(stops[k])+'>'+key(stops[k+1]),
       ...(Array.isArray(via[3])?{detour:true,avoid:via[3].slice(0,10).filter(a=>Array.isArray(a)&&typeof a[1]==='number'&&typeof a[2]==='number').map(a=>({label:String(a[0]||'Road closed'),lat:a[1],lon:a[2],desc:String(a[3]||''),src:String(a[4]||'')}))}:{})};return L});
